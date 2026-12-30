@@ -95,7 +95,48 @@ main{flex:1;display:flex;min-height:0;position:relative}
 #overlay .box{background:var(--panel);border-radius:20px;padding:26px 34px;text-align:center;min-width:300px}
 #overlay h2{margin:0 0 6px}
 #overlay .btns{display:flex;gap:10px;justify-content:center;margin-top:16px}
+#modeList{display:grid;grid-template-columns:repeat(2,minmax(230px,280px));gap:14px;margin-bottom:18px}
+#modeList b{font-size:20px}.pz .rec{color:var(--accent);font-size:14px;line-height:27px}
+#scr-mode h2{margin:0 0 16px}
+/* ---- 反応連鎖 ---- */
+#scr-chain{padding:0;justify-content:flex-start;overflow:hidden}
+.cbar{width:100%;display:flex;align-items:center;justify-content:space-between;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+.cmain{flex:1;min-height:0;width:100%;display:flex;justify-content:center;align-items:flex-start;gap:18px;padding:8px 12px}
+.cside{width:220px;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:10px;flex:none}
+.cbox{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px;line-height:1.7}
+.cbox h4{margin:0 0 4px;font-size:12px;color:var(--sub);font-weight:600}
+.cbig b{font-size:30px}
+#cJar{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+#cJar i{width:15px;height:15px;border-radius:50%;border:1.5px solid #d8cdea}#cJar i.on{background:#b48be0;border-color:#8e6bbf}
+.cstat{display:grid;grid-template-columns:1fr auto;gap:0 8px}.cstat b{text-align:right}
+#cTrail{min-height:92px;font-weight:700}
+#cBoardWrap{position:relative;flex:none}
+#cBoard,#cNext{display:block}
+#cRecipe div{white-space:nowrap;font-size:12px}
+#cRecipe i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:3px;border:1px solid rgba(0,0,0,.2)}#cRecipe i.q{border-radius:2px}
+#cPanel{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(246,243,236,.82);z-index:3}
+#cPanel.on{display:flex}
+#cPanel .in{width:94%;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:center;font-size:13px;line-height:1.7}
+#cPanel h3{margin:0 0 8px}#cPanel .set{display:flex;justify-content:center;align-items:center;gap:6px;margin:8px 0}
+#cPanel .set button{padding:3px 12px}#cPanel .set button.on{background:#dbe6fb;border-color:var(--accent)}
+#cPanel .btns{display:flex;flex-direction:column;gap:8px;align-items:center;margin-top:12px}
+#cBanner{position:absolute;left:0;right:0;top:26%;text-align:center;pointer-events:none;z-index:2}
+#cTouch{display:none}
+#scr-chain #mapPanel{position:absolute;right:0;top:50px;bottom:0;z-index:70}
+@media (pointer:coarse){
+  #cTouch{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;width:100%;max-width:560px;padding:6px 8px 12px;flex:none}
+  #cTouch button{height:54px;font-size:22px;padding:0;touch-action:none}
+  .ckeys{display:none}
+}
 @media (max-width:720px){
+  #modeList{grid-template-columns:1fr;width:100%}
+  .cbar{padding:6px 10px}.cbar b{font-size:14px}
+  .cmain{display:grid;grid-template-columns:auto 92px;grid-template-rows:auto 1fr;gap:6px 8px;padding:6px;justify-content:center}
+  #cBoardWrap{grid-row:1/3;grid-column:1}
+  .cside{width:92px;grid-column:2}#cRight{grid-row:1}#cLeft{grid-row:2}
+  .cbox{padding:6px 8px;font-size:11px}.cbox h4{font-size:10px}.cbig b{font-size:22px}
+  .cwide{display:none}
+  #scr-chain #mapPanel{position:fixed;top:auto}
   html,body{touch-action:manipulation}
   #app{height:100dvh}
   #top{flex-wrap:wrap;padding:6px 10px;gap:6px}
@@ -130,7 +171,28 @@ main{flex:1;display:flex;min-height:0;position:relative}
 </div>
 <div class="screen" id="scr-select">
   <h2>パズルをえらぶ</h2><div id="totalStars" style="color:#e6a700;margin-bottom:12px"></div><div id="puzzleList"></div>
-  <button id="selBack">タイトルへ</button>
+  <button id="selBack">モード選択へ</button>
+</div>
+<div class="screen" id="scr-mode">
+  <h2>モードをえらぶ</h2><div id="modeList"></div>
+  <button id="modeBack">タイトルへ</button>
+</div>
+<div class="screen" id="scr-chain">
+  <div class="cbar"><b>反応連鎖</b><span class="tools"><button id="cPause">一時停止</button><button id="cMap">反応マップ</button><button id="cSnd" title="音の入切">♪</button><button id="cExit">モード選択へ</button></span></div>
+  <div class="cmain">
+    <aside class="cside" id="cLeft">
+      <div class="cbox"><h4>酢酸エチル</h4><div class="cbig"><b id="cEst">0</b> / <span id="cGoal"></span></div><div id="cJar"></div></div>
+      <div class="cbox cstat"><span>点</span><b id="cScore">0</b><span>落とした組</span><b id="cPairs">0</b><span>最大連鎖</span><b id="cMax">0</b></div>
+      <div class="cbox cwide"><h4>いまの連鎖</h4><div id="cTrail"></div></div>
+    </aside>
+    <div id="cBoardWrap"><canvas id="cBoard"></canvas><div id="cBanner"></div><div id="cPanel"></div></div>
+    <aside class="cside" id="cRight">
+      <div class="cbox"><h4>次　／　次の次</h4><canvas id="cNext"></canvas></div>
+      <div class="cbox cwide"><h4>隣り合うと反応</h4><div id="cRecipe"></div></div>
+      <div class="cbox cwide ckeys"><h4>操作</h4>← →　動かす<br>Z / X　左回り / 右回り<br>↓　速く落とす<br>スペース　一気に落とす<br>P　一時停止</div>
+    </aside>
+  </div>
+  <div id="cTouch"><button data-a="rotL">⟲</button><button data-a="left">←</button><button data-a="down">↓</button><button data-a="right">→</button><button data-a="rotR">⟳</button><button data-a="drop">⤓</button></div>
 </div>
 <div id="toast"></div>
 <div id="app">
@@ -263,8 +325,9 @@ const $=s=>document.querySelector(s);
 const el=(t,c,h)=>{const e=document.createElement(t); if(c)e.className=c; if(h!=null)e.innerHTML=h; return e;};
 /* ---------- 保存 ---------- */
 const KEY='reactionMap.stage1.v1';
-let save={clear:[0,0,0,0],found:[],sound:true};
-try{const d=JSON.parse(localStorage.getItem(KEY)||'null'); if(d) save={...save,...d};}catch(e){}
+const CHAIN_SAVE={maxChain:0,bestPairs:0,speed:'slow',hint:true};   // bestPairs: クリアまでの最少の組数（0=未クリア）
+let save={clear:[0,0,0,0],found:[],sound:true,chain:{...CHAIN_SAVE}};
+try{const d=JSON.parse(localStorage.getItem(KEY)||'null'); if(d) save={...save,...d,chain:{...CHAIN_SAVE,...d.chain}};}catch(e){}
 const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}};
 
 /* ---------- 音（やわらかい成功音だけ） ---------- */
@@ -287,7 +350,7 @@ const sfxClear=big=>tone(big?[523.25,659.25,783.99,1046.5,1318.5,1567.98]:[523.2
 
 /* ---------- 画面の切り替え ---------- */
 function showScreen(name){
-  ['title','select'].forEach(n=>$('#scr-'+n).classList.toggle('on',n===name));
+  ['title','mode','select','chain'].forEach(n=>$('#scr-'+n).classList.toggle('on',n===name));
   $('#overlay').style.display='none';
 }
 const unlocked=i=>i===0||save.clear[i-1]>0;
@@ -302,6 +365,17 @@ function renderSelect(){
   document.querySelectorAll('.pz').forEach(d=>d.onclick=()=>{const i=+d.dataset.i; if(unlocked(i)){showScreen(null); startPuzzle(i);}});
 }
 function toSelect(){renderSelect(); showScreen('select');}
+const chainUnlocked=()=>save.clear[PUZZLES.length-1]>0;
+function toMode(){
+  const open=chainUnlocked(), c=save.chain;
+  $('#modeList').innerHTML=`<div class="pz" id="modePuzzle"><b>パズル</b><div class="st">★ ${save.clear.reduce((a,b)=>a+b,0)} / ${PUZZLES.length*3}</div>
+      <div class="aim">一つずつ考えて、ゴールの分子を作る</div></div>
+    <div class="pz${open?'':' locked'}" id="modeChain"><b>反応連鎖${open?'':'　🔒'}</b><div class="rec">${c.maxChain?`最大 ${c.maxChain}連鎖`:'記録なし'}${c.bestPairs?`　最少 ${c.bestPairs}組`:''}</div>
+      <div class="aim">${open?'落ちてくる分子と試薬を積んで、反応をつなげる':'パズル第4問をクリアすると開きます'}</div></div>`;
+  $('#modePuzzle').onclick=toSelect;
+  $('#modeChain').onclick=()=>{if(chainUnlocked()) enterChain();};
+  showScreen('mode');
+}
 
 let pi=0, P=null, state=null, busy=false, uidn=1;
 const FLASK_S=40;
@@ -342,7 +416,7 @@ function useCard(cardId){
   runReaction(r,slots);
   return true;
 }
-// 反応しない：首を振るように揺れて、分子は棚へ戻る（カードは呼び出し側が手札へ戻す）
+// 反応しない：首を振るように揺れる。分子はフラスコに残り、カードは呼び出し側が手札へ戻す
 async function refuse(text){
   say(text);
   if(!state.flask.length) return;
@@ -359,10 +433,15 @@ async function runReaction(r,slots){
   state.moves++; if(!state.used.includes(r.id)) state.used.push(r.id);
   snap();
   showEq(r); sfxReact(); burst(r);
-  const isNew=!save.found.includes(r.id);
-  if(isNew){save.found.push(r.id); state.newFound.push(r.id); persist(); mapNew=[r.id]; toast('新しい反応を発見！　'+r.name); $('#mapBtn').classList.add('badge'); renderMap();}
+  if(discover(r)){state.newFound.push(r.id); $('#mapBtn').classList.add('badge');}
   busy=false; renderAll();
   if(isCleared()) onClear();
+}
+// 初めての反応を反応マップに記録する（パズル・反応連鎖で共通）
+function discover(r){
+  if(save.found.includes(r.id)) return false;
+  save.found.push(r.id); persist(); mapNew=[r.id]; toast('新しい反応を発見！　'+r.name); renderMap();
+  return true;
 }
 const PRAISE=['ナイス！','いい反応！','すごい！','その調子！','きれいに変わった！'];
 function burst(r){
@@ -393,7 +472,7 @@ const LEAVE={x:340,y:-250}, ENTER={x:-340,y:-250};
 async function animateReaction(r,slots){
   const n=slots.length, S=FLASK_S, CY=170, svg=$('#flaskSvg');
   const src={atoms:[],bonds:[]};
-  slots.forEach((inst,i)=>{const sc=molScene(inst.kind,slotX(n,i),CY,S,i+'.'); src.atoms.push(...sc.atoms); src.bonds.push(...sc.bonds);});
+  slots.forEach((inst,i)=>{const sc=molScene(inst.kind,slotX(n,state.flask.indexOf(inst)),CY,S,i+'.'); src.atoms.push(...sc.atoms); src.bonds.push(...sc.bonds);});
   const prod=molScene(r.out,300,CY,S,'p.');
   const uidOf=pid=>r.map[pid.slice(2)]||('new.'+pid.slice(2));
   const A={};
@@ -446,9 +525,10 @@ function onClear(){
     <div style="font-size:${fin?40:30}px;color:#e6a700">${'★'.repeat(st)}${'☆'.repeat(3-st)}</div>
     <p>手数 ${state.moves}　（最少 ${P.min}）</p>
     <div style="font-size:12px;color:var(--sub)">今回見つけた反応</div><ul class="rxl">${list}</ul>
-    ${fin?'<p style="margin:10px 0 0">炭素2個の世界の地図が、ぜんぶつながりました！</p>':''}
-    <div class="btns">${pi<PUZZLES.length-1?'<button id="nextBtn" class="big" style="padding:8px 22px;font-size:15px">次の問へ</button>':''}<button id="selBtn">選択画面へ</button></div>`;
+    ${fin?'<p style="margin:10px 0 0">炭素2個の世界の地図が、ぜんぶつながりました！<br><small>「反応連鎖」モードで遊べます</small></p>':''}
+    <div class="btns">${pi<PUZZLES.length-1?'<button id="nextBtn" class="big" style="padding:8px 22px;font-size:15px">次の問へ</button>':''}${fin?'<button id="toChain" class="big" style="padding:8px 22px;font-size:15px">反応連鎖モードへ</button>':''}<button id="selBtn">選択画面へ</button></div>`;
   $('#overlay').style.display='flex';
+  const tc=$('#toChain'); if(tc) tc.onclick=enterChain;
   const n=$('#nextBtn'); if(n) n.onclick=()=>startPuzzle(pi+1);
   $('#selBtn').onclick=toSelect;
   sfxClear(fin); if(fin) confetti();
@@ -604,7 +684,7 @@ async function onUp(e){
   window.removeEventListener('pointermove',onMove); window.removeEventListener('pointerup',onUp); window.removeEventListener('pointercancel',onUp);
   $('#flaskWrap').classList.remove('hot'); $('#shelf').classList.remove('hot');
   const d=drag, moved=Math.hypot(e.clientX-d.sx,e.clientY-d.sy)>6;
-  const z=moved?zoneAt(e.clientX,e.clientY):d.info.clickZone;
+  const z=e.type==='pointercancel'?null:moved?zoneAt(e.clientX,e.clientY):d.info.clickZone;
   const ok=await d.info.onDrop(z);
   d.info.onEnd&&d.info.onEnd();
   if(ok){d.g.remove();}
@@ -615,18 +695,372 @@ async function onUp(e){
   drag=null;
 }
 
+/* =========================================================
+   反応連鎖モード — 分子・試薬・反応はパズルと同じ MOLS / CARDS / REACTIONS を使う
+   ========================================================= */
+const CHAIN={
+  cols:6, rows:12, hidden:2,            // hidden: 画面の上に隠れた段（ここでは反応しない）
+  goal:{kind:'ethylacetate',count:10},
+  // 落ちてくるもの [種類, 出やすさ]
+  mols:[['ethylene',4],['ethanol',6]],
+  reagents:[['water',2],['oxidant',4],['ester',3]],
+  pairs:[['MR',66],['RR',28],['MM',6]], // M=分子 R=試薬。RR は2回続けて出さない
+  fallMs:900, lockMs:500, reactMs:450, point:100,
+};
+const CTOP=CHAIN.hidden, CROWS=CHAIN.rows+CHAIN.hidden;
+const GROUP_COLOR={'二重結合':'#c4e6b5','ヒドロキシ基':'#b9dcf7','アルデヒド基':'#ffd89b','カルボキシ基':'#f7b9b4','エステル結合':'#dcc6f4'};
+const SHORT={acetaldehyde:['アセトアル','デヒド']};   // ブロックに書くときの改行
+
+/* ---------- ルール（画面に依存しない純粋な関数） ---------- */
+// grid[段][列] = {id, type:'mol'|'rea', kind, y} または null。段は上から下へ増える
+const emptyGrid=()=>Array.from({length:CROWS},()=>Array(CHAIN.cols).fill(null));
+const cloneGrid=g=>g.map(r=>[...r]);
+function gravity(g){
+  for(let c=0;c<CHAIN.cols;c++){
+    let w=CROWS-1;
+    for(let r=CROWS-1;r>=0;r--) if(g[r][c]){const b=g[r][c]; g[r][c]=null; g[w--][c]=b;}
+  }
+}
+// 1回の調べで起きる反応をすべて決める。分子2つの反応（エステル化）が先、そのあと1つの反応。
+// どちらも 下の段から、同じ段なら左から。1つのブロックが使われるのは1回だけ。
+function findRound(g){
+  const used=new Set(), out=[], key=([r,c])=>r*CHAIN.cols+c, byPos=(a,b)=>b[0]-a[0]||a[1]-b[1];
+  const reagents=[];
+  for(let r=CROWS-1;r>=CTOP;r--) for(let c=0;c<CHAIN.cols;c++) if(g[r][c]&&g[r][c].type==='rea') reagents.push([r,c]);
+  for(const arity of [2,1]) for(const pos of reagents){
+    if(used.has(key(pos))) continue;
+    const [r,c]=pos, card=g[r][c].kind;
+    const near=[[r+1,c],[r,c-1],[r,c+1],[r-1,c]]
+      .filter(p=>p[0]>=CTOP&&p[0]<CROWS&&p[1]>=0&&p[1]<CHAIN.cols&&g[p[0]][p[1]]&&g[p[0]][p[1]].type==='mol'&&!used.has(key(p))).sort(byPos);
+    const kind=p=>g[p[0]][p[1]].kind;
+    const cand=REACTIONS.filter(x=>x.card===card&&x.in.length===arity);
+    let hit=null;
+    if(arity===1){
+      for(const p of near){const x=cand.find(q=>q.in[0]===kind(p)); if(x){hit={rx:x,rea:pos,mols:[p]}; break;}}
+    }else{
+      for(const x of cand){
+        const mols=x.in.map(k=>near.find(p=>kind(p)===k));
+        if(mols.every(Boolean)){hit={rx:x,rea:pos,mols}; break;}
+      }
+    }
+    if(hit){out.push(hit); used.add(key(pos)); hit.mols.forEach(p=>used.add(key(p)));}
+  }
+  return out;
+}
+// 決まった反応を同時に起こす。完成して消えた生成物（酢酸エチル）の数を返す
+function applyRound(g,list){
+  let made=0;
+  for(const h of list){
+    g[h.rea[0]][h.rea[1]]=null;
+    if(h.mols.length>1){h.mols.forEach(([r,c])=>g[r][c]=null); made++;}
+    else{const [r,c]=h.mols[0]; g[r][c]={...g[r][c],kind:h.rx.out};}
+  }
+  return made;
+}
+/* ---------- 組の出方（シードつき乱数） ---------- */
+function makeRng(seed){let a=seed>>>0; return ()=>{a=(a+0x6D2B79F5)|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296;};}
+function makeDealer(seed){
+  const rnd=makeRng(seed); let last='', bags={};
+  const pick=t=>{let x=rnd()*t.reduce((s,e)=>s+e[1],0); for(const [k,w] of t){x-=w; if(x<0) return k;} return t[0][0];};
+  // 袋から引く方式：割合ぶんを1袋に入れて引ききるので、どれかが長く出ないことがない
+  const draw=(name,t)=>{
+    if(!bags[name]||!bags[name].length) bags[name]=t.flatMap(([k,w])=>Array(w).fill(k));
+    return bags[name].splice(Math.floor(rnd()*bags[name].length),1)[0];
+  };
+  const M=()=>({type:'mol',kind:draw('m',CHAIN.mols)}), R=()=>({type:'rea',kind:draw('r',CHAIN.reagents)});
+  return ()=>{
+    let p; do p=pick(CHAIN.pairs); while(p==='RR'&&last==='RR');
+    last=p;
+    const pair=p==='MR'?[M(),R()]:p==='RR'?[R(),R()]:[M(),M()];
+    return rnd()<.5?pair:pair.reverse();
+  };
+}
+
+/* ---------- 進行 ---------- */
+let C=null, cLoop=0, blockId=1;
+const DIR=[[-1,0],[0,1],[1,0],[0,-1]];                 // 相方の位置：上・右・下・左
+const chainOn=()=>$('#scr-chain').classList.contains('on');
+
+function newChain(seed){
+  const deal=makeDealer(seed);
+  C={seed,deal,grid:emptyGrid(),queue:[deal(),deal(),deal()],pair:null,phase:'fall',t:0,chain:0,esters:0,score:0,pairs:0,maxChain:0,
+     rounds:[],trail:[],fading:[],held:{},paused:true,done:false};
+  spawnPair();
+}
+function spawnPair(){
+  const [a,b]=C.queue.shift(); C.queue.push(C.deal());
+  const mk=o=>({id:blockId++,...o,y:0});
+  C.pair={a:mk(a),b:mk(b),r:CTOP,c:2,d:0,vr:CTOP-1,vc:2,va:0};
+  C.phase='fall'; C.fallT=0; C.groundT=0; delete C.held.down;
+  C.chain=0; relocate(); drawNext();
+}
+const cellsOf=p=>[[p.r,p.c],[p.r+DIR[p.d][0],p.c+DIR[p.d][1]]];
+const freeAt=p=>cellsOf(p).every(([r,c])=>r>=0&&r<CROWS&&c>=0&&c<CHAIN.cols&&!C.grid[r][c]);
+// 置く場所と、そこで反応する相手（ヒント）を計算しなおす
+function relocate(){
+  const g=cloneGrid(C.grid), p=C.pair, [A,B]=cellsOf(p);
+  g[A[0]][A[1]]=p.a; g[B[0]][B[1]]=p.b; gravity(g);
+  C.land=[]; g.forEach((row,r)=>row.forEach((b,c)=>{if(b===p.a||b===p.b) C.land.push({b,r,c});}));
+  C.hint=new Set(findRound(g).flatMap(h=>[h.rea,...h.mols]).map(([r,c])=>g[r][c].id).filter(id=>id!==p.a.id&&id!==p.b.id));
+}
+function tryMove(dr,dc,d){
+  const q={...C.pair,r:C.pair.r+dr,c:C.pair.c+dc,d:d??C.pair.d};
+  if(!freeAt(q)) return false;
+  Object.assign(C.pair,{r:q.r,c:q.c,d:q.d}); C.groundT=0; relocate(); return true;
+}
+function rotate(s){
+  const d=(C.pair.d+s+4)%4, [dr,dc]=DIR[d];
+  // そのまま → 壁や床から1つずれる → 狭いすき間では上下を入れかえる
+  const ok=tryMove(0,0,d)||tryMove(-dr,-dc,d)||tryMove(-1,0,d)||tryMove(0,0,(C.pair.d+2)%4)||tryMove(C.pair.d===0?-1:1,0,(C.pair.d+2)%4);
+  if(ok) C.pair.va-=s*Math.PI/2;
+}
+function lockPair(){
+  const p=C.pair,[A,B]=cellsOf(p);
+  p.a.y=A[0]; p.b.y=B[0]; C.grid[A[0]][A[1]]=p.a; C.grid[B[0]][B[1]]=p.b;
+  C.pair=null; C.hint=new Set(); C.pairs++; C.trail=[]; startSettle(); renderChainInfo();
+}
+function startSettle(){gravity(C.grid); C.phase='settle'; C.t=0;}
+function checkRound(){
+  const list=findRound(C.grid);
+  if(!list.length) return endTurn();
+  C.chain++; C.rounds=list; C.phase='react'; C.t=0;
+  const names=[...new Set(list.map(h=>h.rx.name))];
+  C.trail.push(names.join('・')+'！');
+  if(C.chain>C.maxChain) C.maxChain=C.chain;
+  if(C.maxChain>save.chain.maxChain){save.chain.maxChain=C.maxChain; persist();}
+  list.forEach(h=>{if(!save.found.includes(h.rx.id)) discover(h.rx);});
+  onRoundStart(list,names); renderChainInfo();
+}
+function finishRound(){
+  onRoundEnd(C.rounds);
+  const made=applyRound(C.grid,C.rounds);
+  C.esters+=made; C.score+=made*CHAIN.point*C.chain; C.rounds=[];
+  startSettle(); renderChainInfo();
+}
+function endTurn(){
+  // 一番上の段まで積み上がったブロックは静かに消える（ゲームオーバーはない）
+  for(let r=0;r<=CTOP;r++) for(let c=0;c<CHAIN.cols;c++) if(C.grid[r][c]){C.fading.push({b:C.grid[r][c],r,c,t:0}); C.grid[r][c]=null;}
+  if(C.esters>=CHAIN.goal.count) return chainClear();
+  spawnPair();
+}
+function chainClear(){
+  C.done=true; C.phase='done';
+  const c=save.chain, best=!c.bestPairs||C.pairs<c.bestPairs;
+  if(best){c.bestPairs=C.pairs; persist();}
+  $('#overlayBox').innerHTML=`<h2>酢酸エチル ${CHAIN.goal.count}個 完成！</h2>
+    <p>落とした組 <b>${C.pairs}</b>${best?'　<span style="color:#e6a700">最高記録！</span>':`　（記録 ${c.bestPairs}）`}<br>
+    最大連鎖 <b>${C.maxChain}</b>　（記録 ${c.maxChain}）<br>点 <b>${C.score}</b></p>
+    <div class="btns"><button id="againBtn" class="big" style="padding:8px 22px;font-size:15px">もう一度</button><button id="modeBtn">モード選択へ</button></div>`;
+  $('#overlay').style.display='flex';
+  $('#againBtn').onclick=enterChain; $('#modeBtn').onclick=leaveChain;
+  onChainClear();
+}
+function stepChain(dt){
+  C.fading=C.fading.filter(f=>(f.t+=dt)<500);
+  if(C.phase==='fall'){
+    const h=C.held;
+    for(const [k,dc] of [['left',-1],['right',1]]) if(h[k]!=null){h[k]+=dt; while(h[k]>200){h[k]-=55; tryMove(0,dc);}}
+    if(h.down!=null){h.down+=dt; while(h.down>160&&tryMove(1,0)) {h.down-=45; C.fallT=0;} if(h.down>205) h.down=205;}
+    const p=C.pair, grounded=!freeAt({...p,r:p.r+1}), auto=save.chain.speed==='slow';
+    if(grounded){ if(auto||h.down!=null){C.groundT+=dt; if(C.groundT>=CHAIN.lockMs) return lockPair();} }
+    else if(auto){C.fallT+=dt; if(C.fallT>=CHAIN.fallMs){C.fallT=0; tryMove(1,0);}}
+    const k=Math.min(1,dt*.025); p.vr+=(p.r-p.vr)*k; p.vc+=(p.c-p.vc)*k; p.va+=(0-p.va)*k;
+  }else if(C.phase==='settle'){
+    C.t+=dt; let moving=false;
+    C.grid.forEach((row,r)=>row.forEach(b=>{if(b&&b.y<r){b.y=Math.min(r,b.y+dt*(.02+C.t*.0002)); if(b.y<r) moving=true;}}));
+    if(!moving) checkRound();
+  }else if(C.phase==='react'){
+    C.t+=dt; if(C.t>=CHAIN.reactMs) finishRound();
+  }
+}
+function chainAct(a){
+  if(!C||C.paused||C.phase!=='fall') return;
+  if(a==='left'||a==='right'){C.held[a]=0; delete C.held[a==='left'?'right':'left']; tryMove(0,a==='left'?-1:1);}
+  else if(a==='down'){C.held.down=0; if(tryMove(1,0)) C.fallT=0; else lockPair();}
+  else if(a==='rotL') rotate(-1);
+  else if(a==='rotR') rotate(1);
+  else if(a==='drop'){while(freeAt({...C.pair,r:C.pair.r+1})) C.pair.r++; lockPair();}
+}
+
+/* ---------- 描画 ---------- */
+let cell=48; const sprites={};
+function fitCanvas(cv,w,h){const d=window.devicePixelRatio||1; cv.width=w*d; cv.height=h*d; cv.style.width=w+'px'; cv.style.height=h+'px'; const x=cv.getContext('2d'); x.setTransform(d,0,0,d,0,0); return x;}
+function drawScene(x,atoms,bonds,S){                    // sceneSVG の Canvas 版（小さく描くので玉は大きめ）
+  const P={}; atoms.forEach(a=>P[a.id]=a);
+  x.lineCap='round';
+  for(const b of bonds){
+    const A=P[b.a],B=P[b.b]; if(!A||!B||b.op===0) continue;
+    const L=Math.hypot(B.x-A.x,B.y-A.y)||1, o=b.order===2?S*.16:0, nx=-(B.y-A.y)/L*o, ny=(B.x-A.x)/L*o;
+    x.globalAlpha=b.op??1; x.strokeStyle='#77746a'; x.lineWidth=Math.max(1,S*.14);
+    for(const s of o?[1,-1]:[0]){x.beginPath(); x.moveTo(A.x+nx*s,A.y+ny*s); x.lineTo(B.x+nx*s,B.y+ny*s); x.stroke();}
+  }
+  for(const a of atoms){
+    const r=R[a.el]*S*1.4; x.globalAlpha=a.op??1;
+    if(a.glow){x.fillStyle='rgba(255,214,60,.85)'; x.beginPath(); x.arc(a.x,a.y,r+S*.3,0,7); x.fill();}
+    x.fillStyle=FILL[a.el]; x.strokeStyle=a.el==='H'?'#a5a195':'rgba(0,0,0,.3)'; x.lineWidth=.8;
+    x.beginPath(); x.arc(a.x,a.y,r,0,7); x.fill(); x.stroke();
+  }
+  x.globalAlpha=1;
+}
+const MOL_DY=-.13, MOL_S=.135;                         // ブロックの中の構造式の位置と大きさ（1マス=1）
+function drawMolBase(x,kind,cx,cy,z){                  // 丸と名前（構造式以外）
+  x.fillStyle=GROUP_COLOR[MOLS[kind].group]; x.strokeStyle='rgba(60,58,50,.35)'; x.lineWidth=1.5;
+  x.beginPath(); x.arc(cx,cy,z*.47,0,7); x.fill(); x.stroke();
+  const ls=SHORT[kind]||[MOLS[kind].name];
+  x.fillStyle='#2f2e2a'; x.textAlign='center'; x.textBaseline='middle'; x.font=`700 ${z*(ls.length>1?.155:.168)}px sans-serif`;
+  ls.forEach((t,i)=>x.fillText(t,cx,cy+z*(ls.length>1?.2+i*.155:.25)));
+}
+function drawBlock(x,b,cx,cy,z){
+  const d=window.devicePixelRatio||1, k=b.kind+'@'+z+'@'+d;
+  if(!sprites[k]){
+    const cv=document.createElement('canvas'); cv.width=cv.height=Math.ceil(z*d); const q=cv.getContext('2d'); q.scale(d,d);
+    if(b.type==='mol'){
+      drawMolBase(q,b.kind,z/2,z/2,z);
+      const sc=molScene(b.kind,z/2,z/2+z*MOL_DY,z*MOL_S,''); drawScene(q,sc.atoms,sc.bonds,z*MOL_S);
+    }else{
+      const c=CARDS[b.kind];                           // 瓶の形
+      q.fillStyle='#8a877d'; q.beginPath(); q.roundRect(z*.36,z*.03,z*.28,z*.1,z*.03); q.fill();
+      q.fillStyle=RCOL[b.kind]; q.strokeStyle='rgba(0,0,0,.28)'; q.lineWidth=1.5;
+      q.beginPath(); q.moveTo(z*.4,z*.13); q.lineTo(z*.6,z*.13); q.lineTo(z*.6,z*.22); q.quadraticCurveTo(z*.93,z*.27,z*.93,z*.42);
+      q.lineTo(z*.93,z*.88); q.quadraticCurveTo(z*.93,z*.96,z*.85,z*.96); q.lineTo(z*.15,z*.96); q.quadraticCurveTo(z*.07,z*.96,z*.07,z*.88);
+      q.lineTo(z*.07,z*.42); q.quadraticCurveTo(z*.07,z*.27,z*.4,z*.22); q.closePath(); q.fill(); q.stroke();
+      q.fillStyle='rgba(255,255,255,.94)'; q.beginPath(); q.roundRect(z*.12,z*.44,z*.76,z*.42,z*.05); q.fill();
+      const sub=c.sub.length<=5?c.sub:'';
+      q.fillStyle='#2f2e2a'; q.textAlign='center'; q.textBaseline='middle';
+      q.font=`800 ${z*.215}px sans-serif`; q.fillText(c.name,z/2,z*(sub?.57:.655));
+      if(sub){q.font=`600 ${z*.135}px sans-serif`; q.fillText(sub,z/2,z*.76);}
+    }
+    sprites[k]=cv;
+  }
+  x.drawImage(sprites[k],cx-z/2,cy-z/2,z,z);
+}
+const cx_=c=>(c+.5)*cell, cy_=r=>(r-CTOP+1.5)*cell;     // 盤面の座標（上に1段ぶんの入口）
+function drawChain(now){
+  const x=C.ctx, W=CHAIN.cols*cell, H=(CHAIN.rows+1)*cell;
+  x.clearRect(0,0,W,H);
+  x.fillStyle='#fffdf8'; x.beginPath(); x.roundRect(0,cell,W,H-cell,10); x.fill();
+  x.strokeStyle='#eee9dc'; x.lineWidth=1;
+  for(let c=1;c<CHAIN.cols;c++){x.beginPath(); x.moveTo(c*cell,cell); x.lineTo(c*cell,H); x.stroke();}
+  for(let r=2;r<=CHAIN.rows;r++){x.beginPath(); x.moveTo(0,r*cell); x.lineTo(W,r*cell); x.stroke();}
+  const busyIds=new Set(C.rounds.flatMap(h=>[h.rea,...h.mols]).map(([r,c])=>C.grid[r][c]&&C.grid[r][c].id));
+  const pulse=.55+.3*Math.sin(now/260);
+  C.grid.forEach((row,r)=>row.forEach((b,c)=>{
+    if(!b||busyIds.has(b.id)) return;
+    if(save.chain.hint&&C.hint&&C.hint.has(b.id)){
+      x.fillStyle=`rgba(255,205,50,${pulse})`; x.beginPath(); x.roundRect(c*cell+1,cy_(b.y)-cell/2+1,cell-2,cell-2,cell*.28); x.fill();
+    }
+    drawBlock(x,b,cx_(c),cy_(b.y),cell);
+  }));
+  for(const f of C.fading){x.globalAlpha=1-f.t/500; drawBlock(x,f.b,cx_(f.c),cy_(f.r),cell); x.globalAlpha=1;}
+  if(C.pair){
+    const p=C.pair;
+    for(const l of C.land){x.globalAlpha=.25; drawBlock(x,l.b,cx_(l.c),cy_(l.r),cell); x.globalAlpha=1;}
+    const [dr,dc]=DIR[p.d], a=p.va, ox=dc*Math.cos(a)-dr*Math.sin(a), oy=dc*Math.sin(a)+dr*Math.cos(a);
+    drawBlock(x,p.a,cx_(p.vc),cy_(p.vr),cell); drawBlock(x,p.b,cx_(p.vc+ox),cy_(p.vr+oy),cell);
+  }
+  if(C.rounds.length) drawRounds(x,Math.min(1,C.t/CHAIN.reactMs));
+}
+function drawNext(){
+  if(!C||!C.ctx) return;
+  const z=Math.min(cell,innerWidth<=720?34:52), w=innerWidth<=720?74:190, x=fitCanvas($('#cNext'),w,z*2.1);
+  C.queue.slice(0,2).forEach(([a,b],i)=>{const cx=w*(i?.76:.27), q=i?z*.86:z; drawBlock(x,b,cx,z*1.05-q/2,q); drawBlock(x,a,cx,z*1.05+q/2,q);});
+}
+function layoutChain(){
+  const m=$('.cmain').getBoundingClientRect(), side=innerWidth<=720?112:500;
+  cell=Math.max(24,Math.floor(Math.min((m.height-16)/(CHAIN.rows+1),(m.width-side)/CHAIN.cols,60)));
+  C.ctx=fitCanvas($('#cBoard'),CHAIN.cols*cell,(CHAIN.rows+1)*cell);
+  drawNext(); drawChain(performance.now());
+}
+function renderChainInfo(){
+  $('#cEst').textContent=C.esters; $('#cGoal').textContent=CHAIN.goal.count; $('#cScore').textContent=C.score; $('#cPairs').textContent=C.pairs; $('#cMax').textContent=C.maxChain;
+  $('#cJar').innerHTML=Array.from({length:CHAIN.goal.count},(_,i)=>`<i class="${i<C.esters?'on':''}"></i>`).join('');
+  $('#cTrail').innerHTML=C.trail.map((t,i)=>`<div>${i+1}　${t}</div>`).join('');
+}
+/* 演出の差し込み口 */
+function onRoundStart(list,names){}
+function onRoundEnd(list){}
+function onChainClear(){}
+function drawRounds(x,t){
+  for(const h of C.rounds) for(const [r,c] of [h.rea,...h.mols]){
+    x.fillStyle='rgba(255,205,50,.6)'; x.beginPath(); x.roundRect(c*cell+1,cy_(r)-cell/2+1,cell-2,cell-2,cell*.28); x.fill();
+    drawBlock(x,C.grid[r][c],cx_(c),cy_(r),cell);
+  }
+}
+
+/* ---------- 画面の出入り・一時停止・設定 ---------- */
+function enterChain(){
+  showScreen('chain'); $('#mapPanel').classList.remove('open'); $('#scr-chain').appendChild($('#mapPanel')); renderMap();
+  newChain((Math.random()*2**32)>>>0); layoutChain(); renderChainInfo();
+  chainPanel(true);
+  cancelAnimationFrame(cLoop); let last=performance.now();
+  const loop=now=>{
+    if(!chainOn()) return;
+    const dt=Math.min(50,Math.max(0,now-last)); last=now;
+    if(!C.paused&&!C.done) stepChain(dt);
+    drawChain(now); cLoop=requestAnimationFrame(loop);
+  };
+  cLoop=requestAnimationFrame(loop);
+}
+function leaveChain(){
+  C.paused=true; $('#mapPanel').classList.remove('open'); $('#app main').appendChild($('#mapPanel')); toMode();
+}
+function pauseChain(){if(C&&!C.done&&!C.paused) chainPanel(false);}
+function resumeChain(){C.paused=false; C.held={}; $('#cPanel').classList.remove('on'); $('#mapPanel').classList.remove('open');}
+function chainPanel(first){
+  C.paused=true; C.held={};
+  const c=save.chain, opt=(k,v,t)=>`<button data-k="${k}" data-v="${v}" class="${String(c[k])===v?'on':''}">${t}</button>`;
+  $('#cPanel').innerHTML=`<div class="in"><h3>${first?'反応連鎖':'一時停止中'}</h3>
+    ${first?`分子の隣に試薬を置くと反応します。<br>反応をつなげて <b>酢酸エチルを${CHAIN.goal.count}個</b> 作ろう。<br>酢酸とエタノールを、濃硫酸（触媒）の隣に！`:''}
+    <div class="set">落ち方 ${opt('speed','slow','ゆっくり')}${opt('speed','wait','待つ')}</div>
+    <div class="set">ヒント ${opt('hint','true','オン')}${opt('hint','false','オフ')}</div>
+    <div class="btns"><button class="big" id="cGo" style="padding:8px 28px;font-size:16px">${first?'はじめる':'つづける'}</button>${first?'':'<button id="cRetry">最初から</button>'}</div></div>`;
+  $('#cPanel').classList.add('on');
+  $('#cPanel').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{
+    c[b.dataset.k]=b.dataset.k==='hint'?b.dataset.v==='true':b.dataset.v; persist();
+    $('#cPanel').querySelectorAll(`[data-k=${b.dataset.k}]`).forEach(o=>o.classList.toggle('on',o===b));
+  });
+  $('#cGo').onclick=resumeChain; $('#cGo').focus({preventScroll:true});
+  const rt=$('#cRetry'); if(rt) rt.onclick=enterChain;
+}
+$('#cRecipe').innerHTML=REACTIONS.filter(r=>CHAIN.reagents.some(([k])=>k===r.card)).map(r=>{
+  const m=k=>`<i style="background:${GROUP_COLOR[MOLS[k].group]}"></i>${MOLS[k].name}`;
+  return `<div style="margin-bottom:6px"><b>${r.name}</b><br>${r.in.map(m).join('＋')}<br>＋<i class="q" style="background:${RCOL[r.card]}"></i>${CARDS[r.card].name} → ${m(r.out)}</div>`;
+}).join('');
+const KEYS={ArrowLeft:'left',ArrowRight:'right',ArrowDown:'down',KeyZ:'rotL',KeyX:'rotR',Space:'drop'};
+window.addEventListener('keydown',e=>{
+  if(!chainOn()||!C||C.done||e.ctrlKey||e.metaKey||e.altKey) return;
+  if(e.code==='KeyP'||e.code==='Escape'){e.preventDefault(); if(!e.repeat) C.paused?resumeChain():pauseChain(); return;}
+  if(C.paused||!KEYS[e.code]) return;
+  e.preventDefault(); if(!e.repeat) chainAct(KEYS[e.code]);
+});
+window.addEventListener('keyup',e=>{if(C&&KEYS[e.code]) delete C.held[KEYS[e.code]];});
+window.addEventListener('blur',()=>{if(chainOn()) pauseChain();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&chainOn()) pauseChain();});
+window.addEventListener('resize',()=>{if(chainOn()) layoutChain();});
+document.querySelectorAll('#cTouch button').forEach(b=>{
+  b.addEventListener('pointerdown',e=>{e.preventDefault(); chainAct(b.dataset.a);});
+  ['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>{if(C) delete C.held[b.dataset.a];}));
+});
+// 押したボタンにフォーカスが残ると、スペースキーで再び押されてしまうので外す
+$('#cPause').onclick=e=>{e.currentTarget.blur(); C.paused?resumeChain():pauseChain();};
+$('#cMap').onclick=e=>{e.currentTarget.blur(); pauseChain(); $('#mapPanel').classList.toggle('open');};
+$('#cSnd').onclick=e=>{e.currentTarget.blur(); $('#snd').click();};
+$('#cExit').onclick=leaveChain;
+
 $('#hintBtn').onclick=()=>{
   const h=P.hints; say('💡 '+h[Math.min(state.hint,h.length-1)],7000); $('#msg').style.color='#3b7ad9'; state.hint++;
 };
 $('#bubbles').innerHTML=Array.from({length:9},(_,i)=>`<i style="left:${8+i*10.5}%;width:${8+(i*7)%12}px;height:${8+(i*7)%12}px;animation-duration:${5+(i*3)%6}s;animation-delay:${-(i*1.7)%6}s"></i>`).join('');
 $('#undo').onclick=undo;
-$('#reset').onclick=()=>startPuzzle(pi);
+$('#reset').onclick=()=>{if(!busy) startPuzzle(pi);};
+$('#selBack').onclick=()=>toMode();
 $('#toSel').onclick=()=>{if(!busy) toSelect();};
 $('#mapBtn').onclick=()=>{$('#mapPanel').classList.toggle('open'); $('#mapBtn').classList.remove('badge');};
-const syncSnd=()=>{$('#snd').style.opacity=save.sound?1:.4; $('#snd').title=save.sound?'音：ON':'音：OFF';};
+const syncSnd=()=>['#snd','#cSnd'].forEach(q=>{$(q).style.opacity=save.sound?1:.4; $(q).title=save.sound?'音：ON':'音：OFF';});
 $('#snd').onclick=()=>{save.sound=!save.sound; persist(); syncSnd(); if(save.sound) tone([659.25],.1,.3);};
-$('#startBtn').onclick=()=>{tone([523.25,783.99],.1,.4); toSelect();};
-$('#wipeBtn').onclick=()=>{if(confirm('クリア状況と、見つけた反応をすべて消します。よろしいですか？')){save={clear:[0,0,0,0],found:[],sound:save.sound}; persist();}};
+$('#startBtn').onclick=()=>{tone([523.25,783.99],.1,.4); toMode();};
+$('#modeBack').onclick=()=>showScreen('title');
+$('#wipeBtn').onclick=()=>{if(confirm('クリア状況、見つけた反応、反応連鎖の記録をすべて消します。よろしいですか？')){save={clear:[0,0,0,0],found:[],sound:save.sound,chain:{...CHAIN_SAVE}}; persist();}};
 syncSnd();
 startPuzzle(0); showScreen('title');
 </script>
