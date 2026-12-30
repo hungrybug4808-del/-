@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>有機化合物の反応マップ</title>
+<!--
+  データの直し方
+  - 化合物 data-compounds：1行に1つ。pos は地図の [列,行]。s は具体例の構造式、gs は一般形の構造式。
+  - 構造式は「文字の配置図」で書く。1文字が1マス。
+      - 単結合  = 二重結合  # 三重結合  | 縦の単結合  : 縦の二重結合  / ` ななめの結合
+      @ ベンゼン環の中心  & シクロヘキサン環の中心  % シクロヘキセン環の中心
+      環の頂点は中心から見て 1=上(3行上に |)、2=右上、3=右下、4=下、5=左下、6=左上（v1〜v6）
+  - 反応 data-reactions：from→to の矢印。rule は反応の規則、site は反応点（文字のまとまり。同じ物が複数あるときは CH3#2 のように番号）。
+  - 矢印ごとに gen・cut・made・out を書くと、その矢印だけ規則の文を上書きできる。mech は最初に見せる過程の番号。
+  - 規則 data-rules：詳細パネルの文章と、練習分子 pr。hit が反応点、wrong がまちがえたときの理由、prods が生成物。
+  - 反応の過程 data-mechanisms：atoms は {id:[表示,一般形の表示,x,y]}。steps の mv=移動、b=結合の次数(0で切る)、q=電荷、lb=表示の変更、
+      ar=電子の矢印（a~b は結合、a は原子。"a~b>c" は結合 a–b の電子が c へ）、dev=発展。
+-->
+<style>
+:root{--ink:#1e2d36;--sub:#5d6b74;--line:#d9d3c6;--paper:#f3efe6;--card:#fffdf8;--acc:#0c6b74;--glow:#ffb300;--ok:#1c8a54;--ng:#c4372c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;color:var(--ink);background:var(--paper);font:15px/1.7 "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI","Yu Gothic",Meiryo,IPAPGothic,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+sub{font-size:.7em;line-height:0;vertical-align:-.25em}
+:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+#app{display:grid;grid-template:auto 1fr/1fr 430px;height:100vh;height:100dvh}
+header{grid-column:1/3;display:flex;align-items:center;gap:14px;padding:8px 16px;background:#17323b;color:#f6f2e8;flex-wrap:wrap;z-index:5}
+h1{font-size:17px;margin:0;letter-spacing:.04em;white-space:nowrap}
+.tabs,.seg{display:flex;gap:2px;background:#0d242c;border-radius:9px;padding:3px}
+.tabs button,.seg button{border:0;background:none;color:#c5d3d6;padding:5px 15px;border-radius:7px;white-space:nowrap}
+.tabs button.on,.seg button.on{background:#f6f2e8;color:#17323b;font-weight:700}
+.find{position:relative;flex:1;min-width:170px;max-width:330px}
+.find input{width:100%;padding:6px 12px;border:0;border-radius:9px;background:#fffdf8;color:var(--ink)}
+#hits{position:absolute;top:40px;left:0;right:0;background:var(--card);color:var(--ink);border-radius:10px;box-shadow:0 12px 34px #0005;max-height:60vh;overflow:auto;z-index:30}
+#hits button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:8px 12px}
+#hits button:hover,#hits button:focus{background:#eef5f3}#hits small{color:var(--sub);margin-left:8px}
+#main{position:relative;overflow:hidden;min-height:0;min-width:0}
+#map{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#map.drag{cursor:grabbing}
+.node{cursor:pointer}.node .bx{fill:var(--card);stroke-width:2;transition:stroke-width .15s}
+.node:hover .bx{stroke-width:4}.node.sel .bx{stroke:var(--glow)!important;stroke-width:6}
+.node.lit .bx{fill:#fff3c9;stroke:var(--glow)!important;stroke-width:6;animation:pulse 1.3s infinite alternate}
+@keyframes pulse{to{stroke-width:11}}
+.node .far{display:none}.farv .node .far{display:block}.farv .node .near,.farv .edge .lb{display:none}
+.edge{cursor:pointer}.edge .ln{fill:none;stroke-width:3.4;transition:stroke-width .15s}.edge .hit{fill:none;stroke:transparent;stroke-width:26}
+.edge:hover .ln,.edge.sel .ln{stroke-width:7}.edge .ho text{stroke:var(--paper);stroke-width:6px;stroke-linejoin:round}
+.farv .edge .ln{stroke-width:6}
+.dimming .edge:not(.on),.dimming .node:not(.on){opacity:.16}.edge,.node{transition:opacity .18s}
+.zoom{position:absolute;right:14px;bottom:14px;display:flex;flex-direction:column;gap:6px}
+.zoom button,.pill{border:1px solid var(--line);background:var(--card);border-radius:10px;min-width:42px;height:42px;box-shadow:0 2px 8px #0002}
+.pill{padding:0 16px}.pill.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.bl{position:absolute;left:14px;bottom:14px;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;max-width:calc(100% - 90px)}
+#legend{position:absolute;left:14px;bottom:66px;background:#fffdf8f2;border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:12.5px;box-shadow:0 8px 28px #0003;width:min(450px,calc(100% - 28px));max-height:calc(100% - 90px);overflow:auto}
+#legend div{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:3px 12px}
+#legend i{display:inline-block;width:13px;height:13px;border-radius:4px;margin-right:6px;vertical-align:-2px}#legend i.a{height:4px;width:18px;vertical-align:3px}
+#litbar{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#fff3c9;border:2px solid var(--glow);border-radius:20px;padding:4px 8px 4px 16px;box-shadow:0 4px 14px #0002;width:max-content;max-width:94%;display:flex;align-items:center;gap:8px;font-size:13.5px}
+#litbar button{border:0;background:#17323b;color:#fff;border-radius:14px;padding:2px 12px;white-space:nowrap}
+#panel{background:var(--card);border-left:1px solid var(--line);overflow:auto;padding:18px 20px 60px;min-height:0;overscroll-behavior:contain}
+#panel h2{font-size:20px;line-height:1.4;margin:2px 0 6px}#panel h3{font-size:14px;margin:24px 0 7px;display:flex;align-items:center;gap:8px;color:#17323b}
+#panel h3 b{display:inline-grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#17323b;color:#fff;font-size:12.5px;flex:none}
+.tag{display:inline-block;color:#fff;border-radius:6px;padding:0 9px;font-size:12.5px;font-weight:700}
+.dev{display:inline-block;background:#fff;color:#a34b00;border:1.5px solid #d9720f;border-radius:6px;padding:0 7px;font-size:12px;font-weight:700}
+.easy{display:inline-block;background:#e6eef0;color:#38525c;border-radius:6px;padding:0 8px;font-size:12px;font-weight:700}
+.fig{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center;overflow-x:auto}.fig svg{max-width:100%;height:auto}
+.gen{background:#eef5f3;border-radius:10px;padding:10px 13px;font-weight:700;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}dt{color:var(--sub);white-space:nowrap}dd{margin:0;overflow-wrap:anywhere}
+.warn{border-left:4px solid #d9720f;padding:2px 0 2px 12px}.exam{background:#fbf0d8;border-radius:10px;padding:10px 13px}
+.lk{display:flex;width:100%;gap:10px;align-items:baseline;text-align:left;border:1px solid var(--line);background:#fff;border-radius:9px;padding:6px 11px;margin:5px 0}.lk:hover{border-color:var(--acc);background:#f2f9f7}.lk em{font-style:normal;font-weight:700;white-space:nowrap}.lk span{color:var(--sub);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{border:1px solid var(--line);background:#fff;border-radius:16px;padding:3px 13px;font-size:13.5px;text-align:left}.chip.on{background:#17323b;color:#fff;border-color:#17323b}
+.play{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
+.play .scr{display:block;width:100%;touch-action:manipulation}
+.play .cap{padding:9px 14px;border-top:1px solid var(--line);min-height:108px}.play .cap strong{display:block}.play .nm{color:#7a48c4;font-weight:700;font-size:13px}
+.ctl{display:flex;gap:6px;align-items:center;padding:8px 10px;background:#f1ede3;flex-wrap:wrap}
+.ctl button{border:1px solid var(--line);background:#fff;border-radius:9px;height:38px;min-width:42px;padding:0 10px}.ctl .go{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:700;min-width:92px}
+.dots{display:flex;gap:5px;margin-left:auto}.dots i{width:9px;height:9px;border-radius:50%;background:#cfc8b8}.dots i.on{background:var(--acc)}
+.try .fig{min-height:120px}.msg{border-radius:10px;padding:8px 13px;margin:9px 0;font-size:14.5px}.msg.ok{background:#e2f4ea;color:#0f5c37}.msg.ng{background:#fbe8e5;color:#8d2118}.msg.q{background:#eef2f3}
+.prods{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:8px;margin-top:9px}.prod{border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center;background:#fff;font-size:13.5px;position:relative;line-height:1.5}
+.prod svg{max-width:100%;height:auto}.prod.main{border:2px solid var(--ok)}.prod .mk{position:absolute;top:-9px;left:9px;background:var(--ok);color:#fff;border-radius:6px;font-size:11.5px;padding:0 7px;font-weight:700}.prod small{display:block;color:var(--sub)}
+.tk{pointer-events:all}.pick .tk{cursor:pointer}.pick .tk:hover .hb{fill:#ffb30044}
+.hb{fill:transparent}.tk.hot .hb{fill:#ffc93c;opacity:.75;animation:hot 1.1s infinite alternate}.tk.bad .hb{fill:#f1a79f}
+@keyframes hot{to{opacity:.35}}
+.page{height:100%;overflow:auto;padding:22px clamp(14px,3vw,36px) 70px}.page h2{margin:0 0 4px;font-size:22px}.page h3{margin:30px 0 10px}
+.tests{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px;margin-top:14px}
+.test{display:grid;grid-template-columns:62px 1fr;gap:12px;text-align:left;border:1.5px solid var(--line);background:var(--card);border-radius:14px;padding:12px;line-height:1.55}.test:hover{border-color:var(--acc)}.test.on{border-color:var(--glow);box-shadow:0 0 0 3px #ffb30055}
+.test .r{font-weight:700;font-size:15.5px}.test .m{background:#eef5f3;border-radius:8px;padding:4px 9px;margin-top:5px}.test small{color:var(--sub)}
+.mini{display:grid;gap:14px;overflow-x:auto}.mini svg{width:100%;min-width:760px;height:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.mini .n{cursor:pointer}.mini .n rect{transition:.25s}.mini .n.lit rect{fill:#ffd257!important;stroke:#c47f00;stroke-width:3}.mini.act .n:not(.lit){opacity:.3}
+.sepg{align-items:start;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px}.sepg .play svg{width:100%;height:auto;display:block}
+.lad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.lad button{border:0;border-radius:12px;color:#fff;padding:12px 8px;font-weight:700;line-height:1.4}.lad button.on{outline:4px solid var(--glow)}.lad small{display:block;font-weight:400}
+.mv{transition:transform 1s cubic-bezier(.5,0,.3,1)}
+.quiz{border:1px solid var(--line);border-radius:14px;padding:13px 16px;margin:12px 0;background:var(--card)}.quiz ol{padding-left:1.4em;margin:8px 0}.quiz li{margin:4px 0}
+.x{float:right;border:0;background:#eee8da;border-radius:50%;width:34px;height:34px}
+[hidden]{display:none!important}
+@media(max-width:1020px){.sepg{grid-template-columns:1fr}}
+@media(max-width:820px){
+ #app{grid-template:auto 1fr/1fr}header{grid-column:1;gap:7px;padding:7px 9px}h1{font-size:14px;width:100%;line-height:1.3}.tabs button{padding:6px 10px;font-size:14px}.seg button{padding:6px 10px;font-size:13px}.find{order:3;max-width:none}
+ #panel{position:fixed;left:0;right:0;bottom:0;height:62dvh;border-radius:18px 18px 0 0;box-shadow:0 -10px 34px #0004;transform:translateY(105%);transition:transform .25s,visibility .25s;visibility:hidden;z-index:20;padding:14px 15px 50px}
+ #panel.open{transform:none;visibility:visible}.tests{grid-template-columns:1fr}.lad{grid-template-columns:1fr 1fr}
+}
+@media(min-width:821px){.onlysp{display:none}}
+@media(prefers-reduced-motion:reduce){.node.lit .bx,.tk.hot .hb{animation:none}.mv{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+ <h1>有機化合物の反応マップ</h1>
+ <nav class="tabs" id="tabs"><button data-t="ali">脂肪族</button><button data-t="aro">芳香族</button><button data-t="det">検出反応</button><button data-t="sep">分離</button></nav>
+ <div class="find"><input id="q" type="search" placeholder="化合物・反応・試薬をさがす" aria-label="検索" autocomplete="off"><div id="hits" hidden></div></div>
+ <div class="seg" id="seg"><button data-g="0" class="on">具体例</button><button data-g="1">一般形</button></div>
+</header>
+<main id="main">
+ <svg id="map" role="group" aria-label="反応マップ"></svg>
+ <div id="mapui"><div class="zoom"><button id="zi" aria-label="拡大">＋</button><button id="zo" aria-label="縮小">－</button><button id="zf">全体</button></div>
+ <div id="legend" hidden></div><div class="bl"><button class="pill" id="lg">凡例</button><button class="pill main" id="qz">確認問題</button></div><div id="litbar" hidden></div></div>
+ <div id="page" class="page" hidden></div>
+</main>
+<aside id="panel" aria-live="off"></aside>
+</div>
+<script type="application/json" id="data-compounds">
+[
+{"id":"methane","name":"メタン","mf":"CH4","sf":"CH4","cat":"飽和炭化水素","pos":[0,0],"s":["  H","  |","H-C-H","  |","  H"],"gs":["R-H"],"prop":"無色・無臭の気体。水に溶けにくい。中性。正四面体形。実験室では酢酸ナトリウムと水酸化ナトリウムの混合物を加熱してつくる。","tab":"ali"},
+{"id":"chloromethane","name":"クロロメタン類","mf":"CH3Cl など","sf":"CH3Cl・CH2Cl2・CHCl3・CCl4","cat":"ハロゲン化合物","pos":[1,0],"s":["  H","  |","H-C-Cl","  |","  H"],"gs":["R-Cl"],"prop":"クロロメタン（気体）、ジクロロメタン、トリクロロメタン（クロロホルム）、テトラクロロメタン（液体）。水に溶けにくく、液体のものは水より重い。","tab":"ali"},
+{"id":"ethane","name":"エタン","mf":"C2H6","sf":"CH3CH3","cat":"飽和炭化水素","pos":[2,0],"s":["CH3-CH3"],"gs":["R-CH2-CH2-R"],"prop":"無色の気体。水に溶けにくい。中性。C–C は自由に回転できる。","tab":"ali"},
+{"id":"polyethylene","name":"ポリエチレン","mf":"(C2H4)n","sf":"[-CH2-CH2-]n","cat":"高分子","pos":[3,0],"s":["[-CH2-CH2-]n"],"gs":["[-CH2-CH-]n","      |","      R"],"prop":"付加重合でできる合成樹脂。袋や容器に使う。","tab":"ali"},
+{"id":"vinylacetate","name":"酢酸ビニル","mf":"C4H6O2","sf":"CH3COOCH=CH2","cat":"エステル・酸無水物","pos":[5,0],"s":["    O","    :","CH3-C-O-CH=CH2"],"gs":["  O","  :","R-C-O-CH=CH2"],"prop":"無色の液体。水に溶けにくい。C=C とエステル結合の両方をもつ。","tab":"ali"},
+{"id":"pvac","name":"ポリ酢酸ビニル","mf":"(C4H6O2)n","sf":"[-CH2-CH(OCOCH3)-]n","cat":"高分子","pos":[6,0],"s":["[-CH2-CH-]n","      |","      O-CO-CH3"],"gs":["[-CH2-CH-]n","      |","      X"],"prop":"接着剤などに使う。けん化するとポリビニルアルコールになり、ビニロンの原料になる。","tab":"ali"},
+{"id":"lactic","name":"乳酸","mf":"C3H6O3","sf":"CH3CH(OH)COOH","cat":"カルボン酸","pos":[7,0],"s":["    OH","    |","CH3-CH-COOH"],"gs":["  OH","  |","R-CH-COOH"],"prop":"ヒドロキシ酸。水に溶けて酸性を示す。中央の C は不斉炭素原子で、鏡像異性体がある。","tab":"ali"},
+{"id":"dibromoethane","name":"1,2-ジブロモエタン","mf":"C2H4Br2","sf":"CH2BrCH2Br","cat":"ハロゲン化合物","pos":[2,1],"s":["CH2-CH2","|   |","Br  Br"],"gs":["R-CH-CH-R","  |  |","  Br Br"],"prop":"無色の液体。水に溶けにくく、水より重い。","tab":"ali"},
+{"id":"ethylene","name":"エチレン","mf":"C2H4","sf":"CH2=CH2","cat":"不飽和炭化水素","pos":[3,1],"s":["H     H"," `   /","  C=C"," /   `","H     H"],"gs":["R     H"," `   /","  C=C"," /   `","H     H"],"prop":"わずかに甘いにおいのある無色の気体。水に溶けにくい。6個の原子はすべて同じ平面上にある。別名エテン。","tab":"ali"},
+{"id":"acetylene","name":"アセチレン","mf":"C2H2","sf":"CH#CH","cat":"不飽和炭化水素","pos":[4,1],"s":["H-C#C-H"],"gs":["R-C#C-H"],"prop":"無色の気体。直線形。炭化カルシウムに水を加えてつくる。燃焼の温度が高く、溶接に使う。","tab":"ali"},
+{"id":"vinylchloride","name":"塩化ビニル","mf":"C2H3Cl","sf":"CH2=CHCl","cat":"ハロゲン化合物","pos":[5,1],"s":["H     Cl"," `   /","  C=C"," /   `","H     H"],"gs":["CH2=CH-X"],"prop":"無色の気体。付加重合してポリ塩化ビニルになる。","tab":"ali"},
+{"id":"pvc","name":"ポリ塩化ビニル","mf":"(C2H3Cl)n","sf":"[-CH2-CHCl-]n","cat":"高分子","pos":[6,1],"s":["[-CH2-CH-]n","      |","      Cl"],"gs":["[-CH2-CH-]n","      |","      X"],"prop":"水道管やシートに使う合成樹脂。塩素を含み、燃えにくい。","tab":"ali"},
+{"id":"pla","name":"ポリ乳酸","mf":"(C3H4O2)n","sf":"[-O-CH(CH3)-CO-]n","cat":"高分子","pos":[7,1],"s":["[-O-CH-CO-]n","    |","    CH3"],"gs":["[-O-CH-CO-]n","    |","    R"],"prop":"微生物で分解される、生分解性高分子。","tab":"ali"},
+{"id":"methanol","name":"メタノール","mf":"CH4O","sf":"CH3OH","cat":"アルコール","pos":[0,2],"s":["CH3-OH"],"gs":["R-CH2-OH"],"prop":"無色の液体で有毒。水に任意の割合で溶ける。中性。工業的には一酸化炭素と水素からつくる。","tab":"ali"},
+{"id":"ethoxide","name":"ナトリウムエトキシド","mf":"C2H5ONa","sf":"C2H5ONa","cat":"塩","pos":[2,2],"s":["CH3-CH2-ONa"],"gs":["R-ONa"],"prop":"白色の固体。水を加えるとエタノールと水酸化ナトリウムになり、強い塩基性を示す。","tab":"ali"},
+{"id":"vinylalcohol","name":"ビニルアルコール","mf":"C2H4O","sf":"CH2=CHOH","cat":"アルコール","pos":[4,2],"s":["CH2=CH-OH"],"gs":["     OH","     |","CH2=C-R"],"prop":"不安定で取り出せない。すぐにアセトアルデヒドに変わる（エノール形）。","tab":"ali"},
+{"id":"glycerol","name":"グリセリン","mf":"C3H8O3","sf":"C3H5(OH)3","cat":"アルコール","pos":[7,2],"s":["CH2-OH","|","CH-OH","|","CH2-OH"],"gs":["CH2-OH","|","CH-OH","|","CH2-OH"],"prop":"無色で粘りけのある液体。水によく溶ける3価アルコール。中性。","tab":"ali"},
+{"id":"formaldehyde","name":"ホルムアルデヒド","mf":"CH2O","sf":"HCHO","cat":"アルデヒド","pos":[0,3],"s":["  O","  :","H-C-H"],"gs":["  O","  :","R-C-H"],"prop":"刺激臭のある無色の気体。水によく溶け、約37%水溶液をホルマリンという。還元性がある。","tab":"ali"},
+{"id":"ether","name":"ジエチルエーテル","mf":"C4H10O","sf":"C2H5OC2H5","cat":"エーテル","pos":[2,3],"s":["CH3-CH2-O-CH2-CH3"],"gs":["R-O-R'"],"prop":"揮発しやすく、引火しやすい液体。水に溶けにくく、水より軽い。中性。有機溶媒に使う。","tab":"ali"},
+{"id":"ethanol","name":"エタノール","mf":"C2H6O","sf":"C2H5OH","cat":"アルコール","pos":[3,3],"s":["CH3-CH2-OH"],"gs":["R-CH2-OH"],"prop":"無色の液体。水に任意の割合で溶ける。中性。グルコースのアルコール発酵でもできる。","tab":"ali"},
+{"id":"acetaldehyde","name":"アセトアルデヒド","mf":"C2H4O","sf":"CH3CHO","cat":"アルデヒド","pos":[4,3],"s":["    O","    :","CH3-C-H"],"gs":["  O","  :","R-C-H"],"prop":"刺激臭のある、沸点の低い液体（沸点約20℃）。水によく溶ける。中性。還元性がある。","tab":"ali"},
+{"id":"aceticacid","name":"酢酸","mf":"C2H4O2","sf":"CH3COOH","cat":"カルボン酸","pos":[5,3],"s":["    O","    :","CH3-C-OH"],"gs":["  O","  :","R-C-OH"],"prop":"刺激臭のある液体。純粋なものは冬に凍るので氷酢酸という。水によく溶け、弱い酸性。炭酸より強い酸。","tab":"ali"},
+{"id":"anhydride","name":"無水酢酸","mf":"C4H6O3","sf":"(CH3CO)2O","cat":"エステル・酸無水物","pos":[6,3],"s":["    O   O","    :   :","CH3-C-O-C-CH3"],"gs":["  O   O","  :   :","R-C-O-C-R"],"prop":"刺激臭のある液体。水と反応して酢酸になる。–COOH をもたないので、それ自身は酸性を示さない。アセチル化に使う。","tab":"ali"},
+{"id":"fat","name":"油脂","mf":"(混合物)","sf":"C3H5(OCOR)3","cat":"エステル・酸無水物","pos":[7,3],"s":["CH2-O-CO-R","|","CH-O-CO-R'","|","CH2-O-CO-R''"],"gs":["CH2-O-CO-R","|","CH-O-CO-R'","|","CH2-O-CO-R''"],"prop":"高級脂肪酸とグリセリンのエステル。水に溶けにくい。けん化価から分子量、ヨウ素価から C=C の数が分かる。","tab":"ali"},
+{"id":"formicacid","name":"ギ酸","mf":"CH2O2","sf":"HCOOH","cat":"カルボン酸","pos":[0,4],"s":["  O","  :","H-C-OH"],"gs":["  O","  :","R-C-OH"],"prop":"刺激臭のある液体で、水によく溶ける。カルボン酸だが –CHO の構造も含むので還元性がある。酢酸より強い酸。","tab":"ali"},
+{"id":"iodoform","name":"ヨードホルム","mf":"CHI3","sf":"CHI3","cat":"ハロゲン化合物","pos":[3,4],"s":["  I","  |","H-C-I","  |","  I"],"gs":["CHI3"],"prop":"特有のにおいをもつ黄色の結晶。水に溶けにくい。","tab":"ali"},
+{"id":"ethylacetate","name":"酢酸エチル","mf":"C4H8O2","sf":"CH3COOC2H5","cat":"エステル・酸無水物","pos":[4,4],"s":["    O","    :","CH3-C-O-CH2-CH3"],"gs":["  O","  :","R-C-O-R'"],"prop":"果実のような香りの液体。水に溶けにくく、水より軽い。中性。溶媒に使う。","tab":"ali"},
+{"id":"naacetate","name":"酢酸ナトリウム","mf":"C2H3O2Na","sf":"CH3COONa","cat":"塩","pos":[5,4],"s":["    O","    :","CH3-C-ONa"],"gs":["  O","  :","R-C-ONa"],"prop":"白色の結晶。水によく溶け、水溶液は弱い塩基性。","tab":"ali"},
+{"id":"soap","name":"セッケン","mf":"RCOONa","sf":"RCOONa","cat":"塩","pos":[7,4],"s":["  O","  :","R-C-ONa"],"gs":["  O","  :","R-C-ONa"],"prop":"高級脂肪酸のナトリウム塩。水溶液は弱い塩基性。疎水基と親水基をもち、ミセルをつくる。硬水では沈殿ができて泡立ちが悪い。","tab":"ali"},
+{"id":"co2","name":"二酸化炭素","mf":"CO2","sf":"CO2","cat":"その他","pos":[0,5],"s":["O=C=O"],"gs":["O=C=O"],"prop":"無色の気体。水に少し溶けて弱い酸性（炭酸）。","tab":"ali"},
+{"id":"propanol1","name":"1-プロパノール","mf":"C3H8O","sf":"CH3CH2CH2OH","cat":"アルコール","pos":[1,5],"s":["CH3-CH2-CH2-OH"],"gs":["R-CH2-CH2-OH"],"prop":"無色の液体。水によく溶ける。中性。第一級アルコール。","tab":"ali"},
+{"id":"propene","name":"プロペン","mf":"C3H6","sf":"CH2=CHCH3","cat":"不飽和炭化水素","pos":[2,5],"s":["H     CH3"," `   /","  C=C"," /   `","H     H"],"gs":["H     R"," `   /","  C=C"," /   `","H     H"],"prop":"無色の気体。水に溶けにくい。別名プロピレン。クメン法の原料。","tab":"ali"},
+{"id":"propanol2","name":"2-プロパノール","mf":"C3H8O","sf":"(CH3)2CHOH","cat":"アルコール","pos":[3,5],"s":["    OH","    |","CH3-CH-CH3"],"gs":["  OH","  |","R-CH-R'"],"prop":"無色の液体。水によく溶ける。中性。第二級アルコール。ヨードホルム反応を示す。","tab":"ali"},
+{"id":"acetone","name":"アセトン","mf":"C3H6O","sf":"CH3COCH3","cat":"ケトン","pos":[4,5],"s":["    O","    :","CH3-C-CH3"],"gs":["  O","  :","R-C-R'"],"prop":"芳香のある液体。水に任意の割合で溶ける。中性。還元性はない。有機溶媒に使う。","tab":"ali"},
+{"id":"maleic","name":"マレイン酸","mf":"C4H4O4","sf":"HOOCCH=CHCOOH","cat":"カルボン酸","pos":[6,5],"s":["HOOC     COOH","    `   /","     C=C","    /   `","   H     H"],"gs":["HOOC     COOH","    `   /","     C=C","    /   `","   R     R"],"prop":"シス形。水に溶けやすく酸性。加熱すると、近い2つの –COOH から水がとれる。","tab":"ali"},
+{"id":"maleicanh","name":"無水マレイン酸","mf":"C4H2O3","sf":"(CHCO)2O","cat":"エステル・酸無水物","pos":[7,5],"s":["CH-C=O",":   `",":    O",":   /","CH-C=O"],"gs":["CH-C=O",":   `",":    O",":   /","CH-C=O"],"prop":"無色の結晶。水と反応してマレイン酸に戻る。","tab":"ali"},
+{"id":"oxalic","name":"シュウ酸","mf":"C2H2O4","sf":"(COOH)2","cat":"カルボン酸","pos":[0,6],"s":["O   O",":   :","C---C","|   |","OH  OH"],"gs":["HOOC-COOH"],"prop":"無色の結晶。水に溶けて酸性。還元性があり、中和滴定・酸化還元滴定の標準物質に使う。","tab":"ali"},
+{"id":"propanal","name":"プロピオンアルデヒド","mf":"C3H6O","sf":"CH3CH2CHO","cat":"アルデヒド","pos":[1,6],"s":["        O","        :","CH3-CH2-C-H"],"gs":["  O","  :","R-C-H"],"prop":"刺激臭のある液体。還元性がある。アセトンの構造異性体。","tab":"ali"},
+{"id":"propionic","name":"プロピオン酸","mf":"C3H6O2","sf":"CH3CH2COOH","cat":"カルボン酸","pos":[2,6],"s":["        O","        :","CH3-CH2-C-OH"],"gs":["  O","  :","R-C-OH"],"prop":"刺激臭のある液体。水によく溶け、弱い酸性。","tab":"ali"},
+{"id":"noox","name":"酸化されにくい","mf":"—","sf":"（生成物なし）","cat":"その他","pos":[3,6],"s":["R3C-OH"],"gs":["R3C-OH"],"prop":"–OH のついた C に H がないので、同じ条件では酸化が進まない。","tab":"ali"},
+{"id":"tbuoh","name":"2-メチル-2-プロパノール","mf":"C4H10O","sf":"(CH3)3COH","cat":"アルコール","pos":[4,6],"s":["    CH3","    |","CH3-C-OH","    |","    CH3"],"gs":["  R'","  |","R-C-OH","  |","  R''"],"prop":"第三級アルコール。融点が約25℃で、冬は固体。水によく溶ける。中性。","tab":"ali"},
+{"id":"isobutene","name":"2-メチルプロペン","mf":"C4H8","sf":"(CH3)2C=CH2","cat":"不飽和炭化水素","pos":[5,6],"s":["H3C     H","   `   /","    C=C","   /   `","H3C     H"],"gs":[" R     H","  `   /","   C=C","  /   `","R'     H"],"prop":"無色の気体。水に溶けにくい。別名イソブテン。","tab":"ali"},
+{"id":"fumaric","name":"フマル酸","mf":"C4H4O4","sf":"HOOCCH=CHCOOH","cat":"カルボン酸","pos":[6,6],"s":["HOOC     H","    `   /","     C=C","    /   `","   H     COOH"],"gs":["HOOC     R","    `   /","     C=C","    /   `","   R     COOH"],"prop":"トランス形。マレイン酸より水に溶けにくく、融点が高い。加熱しても酸無水物になりにくい。","tab":"ali"},
+{"id":"acetanilide","name":"アセトアニリド","mf":"C8H9NO","sf":"C6H5NHCOCH3","cat":"窒素化合物","pos":[4,0],"s":["","      --NH-CO-CH3","   @","",""],"gs":["Ar-NH-CO-R"],"prop":"白色の結晶。水に溶けにくい。中性。アミド結合をもつ。かつて解熱剤に使われた。","tab":"aro"},
+{"id":"nitrobenzene","name":"ニトロベンゼン","mf":"C6H5NO2","sf":"C6H5NO2","cat":"窒素化合物","pos":[2,1],"s":["","      --NO2","   @","",""],"gs":["Ar-NO2"],"prop":"淡黄色で特有のにおいの液体。水に溶けにくく、水より重い。中性。","tab":"aro"},
+{"id":"anilinium","name":"アニリン塩酸塩","mf":"C6H8NCl","sf":"C6H5NH3Cl","cat":"塩","pos":[3,1],"s":["","      --NH3⁺Cl⁻","   @","",""],"gs":["Ar-NH3⁺Cl⁻"],"prop":"水によく溶ける塩。強塩基を加えるとアニリンが遊離する。","tab":"aro"},
+{"id":"aniline","name":"アニリン","mf":"C6H7N","sf":"C6H5NH2","cat":"窒素化合物","pos":[4,1],"s":["","      --NH2","   @","",""],"gs":["Ar-NH2"],"prop":"特有のにおいの液体。水に溶けにくい弱い塩基で、塩酸には塩をつくって溶ける。さらし粉水溶液で赤紫色。酸化されると黒くなる（アニリンブラック）。","tab":"aro"},
+{"id":"diazonium","name":"塩化ベンゼンジアゾニウム","mf":"C6H5N2Cl","sf":"C6H5N2Cl","cat":"塩","pos":[6,1],"s":["","      --N⁺#N Cl⁻","   @","",""],"gs":["Ar-N⁺#N Cl⁻"],"prop":"水に溶ける塩。不安定なので5℃以下で扱う。温めると分解して窒素を出す。","tab":"aro"},
+{"id":"cyclohexane","name":"シクロヘキサン","mf":"C6H12","sf":"C6H12","cat":"飽和炭化水素","pos":[1,2],"s":["","","   &","",""],"gs":["   R","   |","","","   &","",""],"prop":"無色の液体。水に溶けにくい。環は平面ではなく、いす形などをとる。","tab":"aro"},
+{"id":"cumene","name":"クメン","mf":"C9H12","sf":"C6H5CH(CH3)2","cat":"芳香族炭化水素","pos":[3,2],"s":["CH3-CH-CH3","    |","","","    @","",""],"gs":[" R-CH-R'","   |","","","   @","",""],"prop":"無色の液体。水に溶けにくい。別名イソプロピルベンゼン。","tab":"aro"},
+{"id":"chp","name":"クメンヒドロペルオキシド","mf":"C9H12O2","sf":"C6H5C(CH3)2OOH","cat":"その他","pos":[4,2],"s":["    O-OH","    |","CH3-C-CH3","    |","","","    @","",""],"gs":["   O-OH","   |"," R-C-R'","   |","","","   @","",""],"prop":"クメン法の途中の化合物。希硫酸で分解する。","tab":"aro"},
+{"id":"picric","name":"ピクリン酸","mf":"C6H3N3O7","sf":"C6H2(OH)(NO2)3","cat":"フェノール類","pos":[5,2],"s":["        OH","        |",""," O2N--     --NO2","        @","","","        |","        NO2"],"gs":["        OH","        |",""," O2N--     --NO2","        @","","","        |","        NO2"],"prop":"黄色の結晶。2,4,6-トリニトロフェノール。フェノールより強い酸。爆発性がある。","tab":"aro"},
+{"id":"tnt","name":"2,4,6-トリニトロトルエン","mf":"C7H5N3O6","sf":"C6H2(CH3)(NO2)3","cat":"窒素化合物","pos":[0,3],"s":["        CH3","        |",""," O2N--     --NO2","        @","","","        |","        NO2"],"gs":["        R","        |",""," O2N--     --NO2","        @","","","        |","        NO2"],"prop":"淡黄色の結晶。TNT とよばれる火薬の原料。","tab":"aro"},
+{"id":"bhc","name":"1,2,3,4,5,6-ヘキサクロロシクロヘキサン","mf":"C6H6Cl6","sf":"C6H6Cl6","cat":"ハロゲン化合物","pos":[1,3],"s":["       Cl","       |",""," Cl--     --Cl","       &"," Cl--     --Cl","","       |","       Cl"],"gs":["       Cl","       |",""," Cl--     --Cl","       &"," Cl--     --Cl","","       |","       Cl"],"prop":"白色の結晶。ベンゼンヘキサクロリド（BHC）ともいう。かつて殺虫剤に使われた。","tab":"aro"},
+{"id":"benzene","name":"ベンゼン","mf":"C6H6","sf":"C6H6","cat":"芳香族炭化水素","pos":[2,3],"s":["","","   @","",""],"gs":["   R","   |","","","   @","",""],"prop":"特有のにおいの、有毒な液体。水に溶けにくく、水より軽い。すすの多い炎で燃える。C–C 結合はすべて同じ長さで、平面正六角形。","tab":"aro"},
+{"id":"chlorobenzene","name":"クロロベンゼン","mf":"C6H5Cl","sf":"C6H5Cl","cat":"ハロゲン化合物","pos":[3,3],"s":["","      --Cl","   @","",""],"gs":["Ar-Cl"],"prop":"無色の液体。水に溶けにくく、水より重い。中性。","tab":"aro"},
+{"id":"tbp","name":"2,4,6-トリブロモフェノール","mf":"C6H3Br3O","sf":"C6H2Br3OH","cat":"フェノール類","pos":[4,3],"s":["       OH","       |",""," Br--     --Br","       @","","","       |","       Br"],"gs":["       OH","       |",""," Br--     --Br","       @","","","       |","       Br"],"prop":"白色の沈殿。フェノールの検出に使う。","tab":"aro"},
+{"id":"phenol","name":"フェノール","mf":"C6H6O","sf":"C6H5OH","cat":"フェノール類","pos":[5,3],"s":["","      --OH","   @","",""],"gs":["Ar-OH"],"prop":"特有のにおいの、無色の結晶。水に少し溶けて弱い酸性（炭酸より弱い）。皮膚をおかす。塩化鉄(III)水溶液で紫色。","tab":"aro"},
+{"id":"azo","name":"p-ヒドロキシアゾベンゼン","mf":"C12H10N2O","sf":"C6H5N=NC6H4OH","cat":"窒素化合物","pos":[6,3],"s":["","      --N=N--","   @           @","                  --OH",""],"gs":["Ar-N=N-Ar'-OH"],"prop":"橙赤色の結晶。アゾ基 –N=N– をもつ。別名 p-フェニルアゾフェノール。アゾ染料の仲間。","tab":"aro"},
+{"id":"aspirin","name":"アセチルサリチル酸","mf":"C9H8O4","sf":"C6H4(OCOCH3)COOH","cat":"エステル・酸無水物","pos":[7,3],"s":["   COOH","   |","","      --O-CO-CH3","   @","",""],"gs":["Ar-O-CO-R"],"prop":"白色の結晶。解熱鎮痛剤（アスピリン）。フェノール性 –OH がないので塩化鉄(III)で呈色しない。–COOH があるので酸性。","tab":"aro"},
+{"id":"toluene","name":"トルエン","mf":"C7H8","sf":"C6H5CH3","cat":"芳香族炭化水素","pos":[0,4],"s":["","      --CH3","   @","",""],"gs":["Ar-CH2-R"],"prop":"無色の液体。水に溶けにくい。溶媒に使う。","tab":"aro"},
+{"id":"benzoic","name":"安息香酸","mf":"C7H6O2","sf":"C6H5COOH","cat":"カルボン酸","pos":[1,4],"s":["","      --COOH","   @","",""],"gs":["Ar-COOH"],"prop":"白色の結晶。冷水に溶けにくく、熱水には溶ける。酸性（炭酸より強い）。食品の防腐剤に使う。","tab":"aro"},
+{"id":"nabenzoate","name":"安息香酸ナトリウム","mf":"C7H5O2Na","sf":"C6H5COONa","cat":"塩","pos":[2,4],"s":["","      --COONa","   @","",""],"gs":["Ar-COONa"],"prop":"水によく溶ける塩。水溶液は弱い塩基性。","tab":"aro"},
+{"id":"sulfonic","name":"ベンゼンスルホン酸","mf":"C6H6O3S","sf":"C6H5SO3H","cat":"スルホン酸","pos":[3,4],"s":["","      --SO3H","   @","",""],"gs":["Ar-SO3H"],"prop":"無色の結晶。水によく溶け、強い酸性。","tab":"aro"},
+{"id":"phenoxide","name":"ナトリウムフェノキシド","mf":"C6H5ONa","sf":"C6H5ONa","cat":"塩","pos":[5,4],"s":["","      --ONa","   @","",""],"gs":["Ar-ONa"],"prop":"水によく溶ける塩。水溶液は塩基性。二酸化炭素を通じるとフェノールが遊離する。","tab":"aro"},
+{"id":"nasalicylate","name":"サリチル酸ナトリウム","mf":"C7H5O3Na","sf":"C6H4(OH)COONa","cat":"塩","pos":[6,4],"s":["   COONa","   |","","      --OH","   @","",""],"gs":["   COONa","   |","","      --OH","   @","",""],"prop":"水によく溶ける塩。","tab":"aro"},
+{"id":"salicylic","name":"サリチル酸","mf":"C7H6O3","sf":"C6H4(OH)COOH","cat":"カルボン酸","pos":[7,4],"s":["   COOH","   |","","      --OH","   @","",""],"gs":["   COOH","   |","","      --OH","   @","",""],"prop":"白色の針状結晶。冷水に溶けにくい。酸性。塩化鉄(III)水溶液で赤紫色。カルボン酸とフェノール類の両方の性質をもつ。","tab":"aro"},
+{"id":"oxylene","name":"o-キシレン","mf":"C8H10","sf":"C6H4(CH3)2","cat":"芳香族炭化水素","pos":[0,5],"s":["   CH3","   |","","      --CH3","   @","",""],"gs":["   R","   |","","      --R","   @","",""],"prop":"無色の液体。水に溶けにくい。o-、m-、p- の3種類の異性体がある。","tab":"aro"},
+{"id":"phthalic","name":"フタル酸","mf":"C8H6O4","sf":"C6H4(COOH)2","cat":"カルボン酸","pos":[1,5],"s":["","      --COOH","   @","      --COOH",""],"gs":["","      --COOH","   @","      --COOH",""],"prop":"白色の結晶。2つの –COOH がオルト位で隣り合い、加熱すると水がとれる。","tab":"aro"},
+{"id":"phthalicanh","name":"無水フタル酸","mf":"C8H4O3","sf":"C6H4(CO)2O","cat":"エステル・酸無水物","pos":[2,5],"s":{"g":["        C=O","","   @       O","","        C=O"],"L":[[5.77,1,7.4,0.3],[8.7,0.4,10.6,1.6],[5.77,3,7.4,3.7],[8.7,3.6,10.6,2.4]]},"gs":{"g":["        C=O","","   @       O","","        C=O"],"L":[[5.77,1,7.4,0.3],[8.7,0.4,10.6,1.6],[5.77,3,7.4,3.7],[8.7,3.6,10.6,2.4]]},"prop":"白色の結晶。合成樹脂や染料の原料。工業的には o-キシレンやナフタレンを、酸化バナジウム(V) を触媒にして空気酸化してつくる。","tab":"aro"},
+{"id":"cresol","name":"クレゾール","mf":"C7H8O","sf":"CH3C6H4OH","cat":"フェノール類","pos":[5,5],"s":["   CH3","   |","","      --OH","   @","",""],"gs":["Ar-OH"],"prop":"図は o-クレゾール。o-、m-、p- の3種類がある。フェノールに似た弱い酸性。塩化鉄(III)水溶液で青色系に色づく。消毒液に使う。","tab":"aro"},
+{"id":"mesalicylate","name":"サリチル酸メチル","mf":"C8H8O3","sf":"C6H4(OH)COOCH3","cat":"エステル・酸無水物","pos":[7,5],"s":["   COO-CH3","   |","","      --OH","   @","",""],"gs":["Ar-CO-O-R'"],"prop":"強い芳香のある液体。水に溶けにくい。外用の消炎鎮痛剤。フェノール性 –OH が残るので塩化鉄(III)で赤紫色。","tab":"aro"},
+{"id":"pxylene","name":"p-キシレン","mf":"C8H10","sf":"C6H4(CH3)2","cat":"芳香族炭化水素","pos":[0,6],"s":["   CH3","   |","","","   @","","","   |","   CH3"],"gs":["   R","   |","","","   @","","","   |","   R"],"prop":"無色の液体。融点が約13℃と、キシレンの中で最も高い。","tab":"aro"},
+{"id":"terephthalic","name":"テレフタル酸","mf":"C8H6O4","sf":"C6H4(COOH)2","cat":"カルボン酸","pos":[1,6],"s":["   COOH","   |","","","   @","","","   |","   COOH"],"gs":["   COOH","   |","","","   @","","","   |","   COOH"],"prop":"白色の固体。水に溶けにくい。2つの –COOH が離れているので酸無水物にならない。PET の原料。","tab":"aro"},
+{"id":"pet","name":"ポリエチレンテレフタラート","mf":"(C10H8O4)n","sf":"[-COC6H4COOCH2CH2O-]n","cat":"高分子","pos":[2,6],"s":["   CO-O-CH2-CH2-O","   |","","","   @","","","   |","   CO"],"gs":["   CO-O-R'-O","   |","","","   @","","","   |","   CO"],"prop":"くり返し単位を示した図。ポリエステル繊維やペットボトルに使う。","tab":"aro"},
+{"id":"mxylene","name":"m-キシレン","mf":"C8H10","sf":"C6H4(CH3)2","cat":"芳香族炭化水素","pos":[3,6],"s":["   CH3","   |","","","   @","      --CH3",""],"gs":["   R","   |","","","   @","      --R",""],"prop":"無色の液体。側鎖を酸化するとイソフタル酸になる。","tab":"aro"}
+]
+</script>
+<script type="application/json" id="data-reactions">
+[
+{"id":"a1","from":"methane","to":"chloromethane","rule":"radCl","name":"塩素による置換","cond":"Cl2・光（紫外線）","kind":"sub","site":["H"],"note":"H が1つずつ Cl に置きかわり、CH3Cl → CH2Cl2 → CHCl3 → CCl4 と進む。"},
+{"id":"a2","from":"ethylene","to":"ethane","rule":"addH2","name":"水素の付加","cond":"H2・Ni または Pt","kind":"add","site":["="],"note":""},
+{"id":"a3","from":"ethylene","to":"dibromoethane","rule":"addBr2","name":"臭素の付加","cond":"Br2（臭素水）","kind":"add","site":["="],"note":"臭素の赤褐色が消える。"},
+{"id":"a4","from":"ethylene","to":"polyethylene","rule":"polym","name":"付加重合","cond":"触媒など","kind":"add","site":["="],"note":"高分子化合物への入口。"},
+{"id":"a5","from":"ethylene","to":"ethanol","rule":"addHX","name":"水の付加","cond":"H2O|リン酸触媒・高温高圧","kind":"add","site":["="],"note":"","mech":1},
+{"id":"a6","from":"ethanol","to":"ethylene","rule":"dehydIntra","name":"分子内脱水","cond":"濃硫酸|約170℃","kind":"eli","site":["OH","CH2","CH3"],"note":"下の動きは 2-プロパノールの例。エタノールのような第一級アルコールでは、H2O と H⁺ がほぼ同時に外れると考えられている（発展）。"},
+{"id":"a7","from":"acetylene","to":"ethylene","rule":"addAlkyne","name":"水素の付加","cond":"H2・触媒","kind":"add","site":["≡"],"note":"さらに H2 が付加するとエタンになる。"},
+{"id":"a8","from":"acetylene","to":"vinylchloride","rule":"addAlkyne","name":"塩化水素の付加","cond":"HCl・触媒","kind":"add","site":["≡"],"note":""},
+{"id":"a9","from":"acetylene","to":"vinylacetate","rule":"addAlkyne","name":"酢酸の付加","cond":"CH3COOH|触媒","kind":"add","site":["≡"],"note":"酢酸の O–H の H と CH3COO– が、三重結合の両側に付く。"},
+{"id":"a10","from":"vinylchloride","to":"pvc","rule":"polym","name":"付加重合","cond":"触媒など","kind":"add","site":["="],"note":""},
+{"id":"a11","from":"vinylacetate","to":"pvac","rule":"polym","name":"付加重合","cond":"触媒など","kind":"add","site":["="],"note":""},
+{"id":"a12","from":"acetylene","to":"vinylalcohol","rule":"ketoenol","name":"水の付加","cond":"H2O|硫酸水銀(II) 触媒","kind":"add","site":["≡"],"note":""},
+{"id":"a13","from":"vinylalcohol","to":"acetaldehyde","rule":"ketoenol","name":"異性化（互変異性）","cond":"すぐに進む","kind":"oth","site":["OH","="],"note":"C=C に直接 –OH が付いた形（エノール形）は不安定。","gen":"R–C(OH)=CH2 → R–CO–CH3","cut":"O–H と C=C のうち1本","made":"C–H と C=O"},
+{"id":"a14","from":"ethanol","to":"acetaldehyde","rule":"ox1","name":"酸化","cond":"K2Cr2O7|（硫酸酸性）","kind":"ox","site":["CH2","OH"],"note":"アセトアルデヒドは沸点が低いので、できたそばから蒸留して取り出せる。"},
+{"id":"a15","from":"acetaldehyde","to":"aceticacid","rule":"ox1","name":"酸化","cond":"KMnO4 または K2Cr2O7|（硫酸酸性）","kind":"ox","site":["H"],"note":"アルデヒドの C–H の間に O が入る。"},
+{"id":"a16","from":"ethanol","to":"ether","rule":"dehydInter","name":"分子間脱水","cond":"濃硫酸|約130℃","kind":"con","site":["OH"],"note":""},
+{"id":"a17","from":"ethanol","to":"ethoxide","rule":"na","name":"ナトリウムとの反応","cond":"Na（H2 発生）","kind":"oth","site":["OH"],"note":""},
+{"id":"a18","from":"ethanol","to":"iodoform","rule":"iodoform","name":"ヨードホルム反応","cond":"I2・NaOH・加温","kind":"ox","site":["CH3","CH2","OH"],"note":"エタノールは CH3–CH(OH)–H にあたる。"},
+{"id":"a19","from":"ethanol","to":"ethylacetate","rule":"ester","name":"エステル化","cond":"CH3COOH|濃硫酸","kind":"con","site":["OH"],"note":""},
+{"id":"a20","from":"aceticacid","to":"ethylacetate","rule":"ester","name":"エステル化","cond":"C2H5OH|濃硫酸","kind":"con","site":["OH"],"note":""},
+{"id":"a21","from":"ethylacetate","to":"aceticacid","rule":"hydrol","name":"加水分解","cond":"H2O|希硫酸","kind":"hyd","site":["C","O#2"],"note":"エタノールも同時にできる。"},
+{"id":"a22","from":"ethylacetate","to":"naacetate","rule":"sapon","name":"けん化","cond":"NaOH","kind":"hyd","site":["C","O#2"],"note":"エタノールも同時にできる。"},
+{"id":"a23","from":"aceticacid","to":"anhydride","rule":"anhyd","name":"脱水縮合","cond":"十酸化四リンなど|（脱水剤）","kind":"con","site":["OH"],"note":"酢酸2分子から水1分子がとれる。"},
+{"id":"a24","from":"lactic","to":"pla","rule":"ester","name":"縮合重合","cond":"エステル結合をくり返す","kind":"con","site":["OH","COOH"],"note":"工業的には、環状の二量体（ラクチド）を経て重合させることが多い。","gen":"n HO–R–COOH → [–O–R–CO–]n + n H2O（おおよそ）"},
+{"id":"a25","from":"fat","to":"soap","rule":"sapon","name":"けん化","cond":"NaOH・加熱","kind":"hyd","site":["CO","O"],"note":"油脂 1 mol に NaOH 3 mol が必要。"},
+{"id":"a26","from":"fat","to":"glycerol","rule":"sapon","name":"けん化","cond":"NaOH・加熱","kind":"hyd","site":["CO","O"],"note":"セッケンといっしょにグリセリンができる。"},
+{"id":"a27","from":"methanol","to":"formaldehyde","rule":"ox1","name":"酸化","cond":"加熱した Cu（CuO）","kind":"ox","site":["CH3","OH"],"note":"赤熱した銅線を空気中で酸化して CuO とし、メタノールの蒸気に触れさせる。"},
+{"id":"a28","from":"formaldehyde","to":"formicacid","rule":"ox1","name":"酸化","cond":"KMnO4 など","kind":"ox","site":["H"],"note":""},
+{"id":"a29","from":"formicacid","to":"co2","rule":"ox1","name":"酸化","cond":"KMnO4|（硫酸酸性）","kind":"ox","site":["H"],"note":"ギ酸は H–CO– の H をもつので、カルボン酸なのにさらに酸化される。","mech":1,"gen":"H–COOH → CO2","cut":"C–H と O–H","made":"C=O"},
+{"id":"a30","from":"oxalic","to":"co2","rule":"ox1","name":"酸化","cond":"KMnO4|（硫酸酸性）","kind":"ox","site":["C"],"note":"–CHO はもたないが、C–C 結合が切れて CO2 になる。KMnO4 の滴定に使う例外的な還元剤。","mech":2,"gen":"HOOC–COOH → 2CO2","cut":"C–C と O–H","made":"C=O"},
+{"id":"a31","from":"propanol1","to":"propene","rule":"dehydIntra","name":"分子内脱水","cond":"濃硫酸・加熱","kind":"eli","site":["OH","CH2"],"note":""},
+{"id":"a32","from":"propene","to":"propanol2","rule":"addHX","name":"水の付加","cond":"H2O・酸触媒","kind":"add","site":["="],"note":"1-プロパノールは副生成物（マルコフニコフ則）。","mech":1},
+{"id":"a33","from":"propanol2","to":"propene","rule":"dehydIntra","name":"分子内脱水","cond":"濃硫酸・加熱","kind":"eli","site":["OH","CH","CH3"],"note":""},
+{"id":"a34","from":"propanol2","to":"acetone","rule":"ox2","name":"酸化","cond":"K2Cr2O7|（硫酸酸性）","kind":"ox","site":["CH","OH"],"note":""},
+{"id":"a35","from":"acetone","to":"iodoform","rule":"iodoform","name":"ヨードホルム反応","cond":"I2・NaOH|加温","kind":"ox","site":["CH3","C"],"note":""},
+{"id":"a36","from":"propanol1","to":"propanal","rule":"ox1","name":"酸化","cond":"K2Cr2O7|（硫酸酸性）","kind":"ox","site":["CH2#2","OH"],"note":""},
+{"id":"a37","from":"propanal","to":"propionic","rule":"ox1","name":"酸化","cond":"KMnO4 など","kind":"ox","site":["H"],"note":""},
+{"id":"a38","from":"tbuoh","to":"noox","rule":"ox2","name":"酸化（進まない）","cond":"K2Cr2O7|（硫酸酸性）","kind":"ox","site":["C"],"note":"第三級アルコール。–OH のついた C に H がない。","mech":1},
+{"id":"a39","from":"tbuoh","to":"isobutene","rule":"dehydIntra","name":"分子内脱水","cond":"濃硫酸・加熱","kind":"eli","site":["OH","C","CH3"],"note":""},
+{"id":"a40","from":"isobutene","to":"tbuoh","rule":"addHX","name":"水の付加","cond":"H2O・酸触媒","kind":"add","site":["="],"note":"","mech":1},
+{"id":"a41","from":"maleic","to":"maleicanh","rule":"anhyd","name":"分子内脱水","cond":"約160℃に加熱","kind":"eli","site":["HOOC","COOH"],"note":""},
+{"id":"a42","from":"maleic","to":"fumaric","rule":"","name":"シス・トランス異性体","cond":"（たがいに異性体）","kind":"rel","site":[],"note":""},
+{"id":"a43","from":"propanol2","to":"iodoform","rule":"iodoform","name":"ヨードホルム反応","cond":"I2・NaOH|加温","kind":"ox","site":["CH3","CH","OH"],"note":""},
+{"id":"b1","from":"benzene","to":"nitrobenzene","rule":"arSub","name":"ニトロ化","cond":"濃硝酸・濃硫酸|約60℃","kind":"sub","site":["v1","v2","v3","v4","v5","v6"],"note":"温度を上げすぎると m-ジニトロベンゼンもできる。"},
+{"id":"b2","from":"nitrobenzene","to":"anilinium","rule":"redNO2","name":"還元","cond":"Sn・塩酸","kind":"red","site":["NO2"],"note":""},
+{"id":"b3","from":"anilinium","to":"aniline","rule":"acidbase","name":"弱塩基の遊離","cond":"NaOH","kind":"oth","site":["NH3⁺Cl⁻"],"note":"","mech":1,"gen":"Ar–NH3Cl + NaOH → Ar–NH2 + NaCl + H2O","cut":"N–H","made":"O–H（水）","out":"H2O"},
+{"id":"b4","from":"aniline","to":"anilinium","rule":"acidbase","name":"塩の生成","cond":"塩酸","kind":"oth","site":["NH2"],"note":"","mech":2,"gen":"Ar–NH2 + HCl → Ar–NH3Cl","cut":"H–Cl","made":"N–H","out":"なし"},
+{"id":"b5","from":"aniline","to":"acetanilide","rule":"acetyl","name":"アセチル化","cond":"無水酢酸","kind":"con","site":["NH2"],"note":""},
+{"id":"b6","from":"aniline","to":"diazonium","rule":"diazo","name":"ジアゾ化","cond":"NaNO2・塩酸|5℃以下","kind":"oth","site":["NH2"],"note":""},
+{"id":"b7","from":"diazonium","to":"azo","rule":"coupling","name":"カップリング","cond":"ナトリウム|フェノキシド","kind":"sub","site":["N⁺","N"],"note":""},
+{"id":"b8","from":"phenoxide","to":"azo","rule":"coupling","name":"カップリング","cond":"塩化ベンゼン|ジアゾニウム","kind":"sub","site":["v5"],"note":"反応点は –ONa の p位。"},
+{"id":"b9","from":"diazonium","to":"phenol","rule":"diazoDec","name":"加温による分解","cond":"H2O・加温|（N2 発生）","kind":"sub","site":["N⁺"],"note":""},
+{"id":"b10","from":"benzene","to":"cyclohexane","rule":"arAdd","name":"水素の付加","cond":"H2・Ni または Pt|加圧・加熱","kind":"add","site":["@"],"note":""},
+{"id":"b11","from":"benzene","to":"bhc","rule":"arAdd","name":"塩素の付加","cond":"Cl2・光|（紫外線）","kind":"add","site":["@"],"note":"同じ Cl2 でも、鉄触媒なら置換、光なら付加。","gen":"C6H6 + 3Cl2 → C6H6Cl6"},
+{"id":"b12","from":"benzene","to":"cumene","rule":"cumene","name":"アルキル化","cond":"プロペン|酸触媒","kind":"sub","site":["v1","v2","v3","v4","v5","v6"],"note":"クメン法の1段目。ベンゼンの H が置換される。","mech":1,"gen":"Ar–H + CH2=CH–CH3 → Ar–CH(CH3)2","cut":"環の C–H と C=C のうち1本","made":"環–C と C–H","out":"なし"},
+{"id":"b13","from":"cumene","to":"chp","rule":"cumene","name":"空気酸化","cond":"O2","kind":"ox","site":["CH"],"note":"クメン法の2段目。"},
+{"id":"b14","from":"chp","to":"phenol","rule":"cumene","name":"分解","cond":"希硫酸|（アセトンも生成）","kind":"oth","site":["O","C"],"note":"クメン法の3段目。フェノールとアセトンが同時にできる。"},
+{"id":"b15","from":"benzene","to":"chlorobenzene","rule":"arSub","name":"塩素化","cond":"Cl2・Fe","kind":"sub","site":["v1","v2","v3","v4","v5","v6"],"note":""},
+{"id":"b16","from":"benzene","to":"sulfonic","rule":"arSub","name":"スルホン化","cond":"濃硫酸・加熱","kind":"sub","site":["v1","v2","v3","v4","v5","v6"],"note":""},
+{"id":"b17","from":"chlorobenzene","to":"phenoxide","rule":"toPhenol","name":"塩素の置換","cond":"NaOH 水溶液|高温・高圧","kind":"sub","site":["Cl"],"note":""},
+{"id":"b18","from":"sulfonic","to":"phenoxide","rule":"toPhenol","name":"アルカリ融解","cond":"NaOH（固体）・約300℃","kind":"sub","site":["SO3H"],"note":"先に NaOH で中和してナトリウム塩とし、これを NaOH とともに融解する。"},
+{"id":"b19","from":"phenol","to":"phenoxide","rule":"acidbase","name":"中和","cond":"NaOH","kind":"oth","site":["OH"],"note":"","mech":3,"gen":"Ar–OH + NaOH → Ar–ONa + H2O","cut":"O–H","made":"O–H（水）","out":"H2O"},
+{"id":"b20","from":"phenoxide","to":"phenol","rule":"acidbase","name":"弱酸の遊離","cond":"CO2・H2O|または塩酸","kind":"oth","site":["ONa"],"note":""},
+{"id":"b21","from":"phenol","to":"picric","rule":"arSub","name":"ニトロ化","cond":"濃硝酸・濃硫酸","kind":"sub","site":["v1","v3","v5"],"note":"o位と p位（–OH から見て）の3か所に入る。"},
+{"id":"b22","from":"phenol","to":"tbp","rule":"arSub","name":"臭素化","cond":"臭素水","kind":"sub","site":["v1","v3","v5"],"note":"触媒なしで、すぐに白色沈殿ができる。"},
+{"id":"b23","from":"phenoxide","to":"nasalicylate","rule":"kolbe","name":"CO2 との反応","cond":"CO2・高温高圧","kind":"sub","site":["v1","v3"],"note":""},
+{"id":"b24","from":"nasalicylate","to":"salicylic","rule":"acidbase","name":"弱酸の遊離","cond":"希硫酸|または塩酸","kind":"oth","site":["COONa"],"note":""},
+{"id":"b25","from":"salicylic","to":"aspirin","rule":"acetyl","name":"アセチル化","cond":"無水酢酸|濃硫酸","kind":"con","site":["OH"],"note":"反応するのはフェノール性 –OH のほう。"},
+{"id":"b26","from":"salicylic","to":"mesalicylate","rule":"ester","name":"エステル化","cond":"メタノール|濃硫酸","kind":"con","site":["COOH"],"note":"反応するのは –COOH のほう。"},
+{"id":"b27","from":"toluene","to":"benzoic","rule":"sideOx","name":"側鎖の酸化","cond":"KMnO4、のち酸","kind":"ox","site":["CH3"],"note":""},
+{"id":"b28","from":"toluene","to":"tnt","rule":"arSub","name":"ニトロ化","cond":"濃硝酸・濃硫酸","kind":"sub","site":["v1","v3","v5"],"note":"–CH3 の o位と p位に入る。"},
+{"id":"b29","from":"benzoic","to":"nabenzoate","rule":"acidbase","name":"塩の生成","cond":"NaHCO3（CO2 発生）","kind":"oth","site":["COOH"],"note":"","mech":3,"gen":"R–COOH + NaHCO3 → R–COONa + H2O + CO2","cut":"O–H","made":"O–H（炭酸を経て水）","out":"H2O、CO2"},
+{"id":"b30","from":"oxylene","to":"phthalic","rule":"sideOx","name":"側鎖の酸化","cond":"KMnO4、のち酸","kind":"ox","site":["CH3"],"note":""},
+{"id":"b31","from":"phthalic","to":"phthalicanh","rule":"anhyd","name":"分子内脱水","cond":"加熱","kind":"eli","site":["COOH"],"note":""},
+{"id":"b32","from":"pxylene","to":"terephthalic","rule":"sideOx","name":"側鎖の酸化","cond":"KMnO4、のち酸","kind":"ox","site":["CH3"],"note":""},
+{"id":"b33","from":"terephthalic","to":"pet","rule":"ester","name":"縮合重合","cond":"エチレングリコール","kind":"con","site":["COOH"],"note":"","gen":"n HOOC–R–COOH + n HO–R'–OH → [–CO–R–CO–O–R'–O–]n + 2n H2O（おおよそ）"}
+]
+</script>
+<script type="application/json" id="data-rules">
+{
+"radCl":{"name":"アルカンの置換反応","gen":"R–H + Cl2 → R–Cl + HCl","cut":"C–H と Cl–Cl","made":"C–Cl と H–Cl","out":"HCl","note":"光（紫外線）が必要。置換は1か所で止まらず、生成物は混合物になりやすい。","exam":"「一塩素化物は何種類か」から、炭素骨格の対称性（等価な H の種類）を見分ける。","miss":"この C には H がないので、Cl と置きかわれません。","pr":[
+  {"n":"プロパン（一塩素化）","s":["CH3-CH2-CH3"],"hit":["CH3","CH2"],"wrong":{},"prods":[{"n":"1-クロロプロパン","s":["CH2Cl-CH2-CH3"],"main":false,"note":""},{"n":"2-クロロプロパン","s":["    Cl","    |","CH3-CH-CH3"],"main":false,"note":""}],"rule":"等価な H が2種類 → 一塩素化物も2種類"},
+  {"n":"ブタン（一塩素化）","s":["CH3-CH2-CH2-CH3"],"hit":["CH3","CH2"],"wrong":{},"prods":[{"n":"1-クロロブタン","s":["CH2Cl-CH2-CH2-CH3"],"main":false,"note":""},{"n":"2-クロロブタン","s":["    Cl","    |","CH3-CH-CH2-CH3"],"main":false,"note":"不斉炭素原子があり、鏡像異性体が1組ある"}],"rule":"等価な H が2種類 → 構造異性体は2種類"},
+  {"n":"2-メチルプロパン（一塩素化）","s":["CH3-CH-CH3","    |","    CH3"],"hit":["CH3","CH"],"wrong":{},"prods":[{"n":"1-クロロ-2-メチルプロパン","s":["CH2Cl-CH-CH3","      |","      CH3"],"main":false,"note":""},{"n":"2-クロロ-2-メチルプロパン","s":["    Cl","    |","CH3-C-CH3","    |","    CH3"],"main":false,"note":""}],"rule":"3つの CH3 は等価。CH と合わせて H は2種類"},
+  {"n":"2,2-ジメチルプロパン（一塩素化）","s":["    CH3","    |","CH3-C-CH3","    |","    CH3"],"hit":["CH3"],"wrong":{"C":"中心の C には H がないので、Cl と置きかわれません。"},"prods":[{"n":"1-クロロ-2,2-ジメチルプロパン","s":["      CH3","      |","CH2Cl-C-CH3","      |","      CH3"],"main":false,"note":""}],"rule":"12個の H がすべて等価 → 1種類だけ"}]},
+"addH2":{"name":"水素の付加（アルケン）","gen":"R–CH=CH–R' + H2 → R–CH2–CH2–R'","cut":"C=C のうち1本と H–H","made":"C–H が2本","out":"なし","note":"Ni・Pt・Pd などの触媒が必要。ベンゼン環は、ふつうの条件では水素が付加しにくい。","exam":"付加した H2 の物質量から、C=C の数を求める（C=C 1個につき H2 1分子）。","miss":"水素が付加するのは C=C です。単結合だけの部分には付加しません。","pr":[
+  {"n":"1-ブテン","s":["CH2=CH-CH2-CH3"],"hit":["="],"wrong":{},"prods":[{"n":"ブタン","s":["CH3-CH2-CH2-CH3"],"main":true,"note":""}],"rule":"C=C の両端に H が1個ずつ付く"},
+  {"n":"シクロヘキセン","s":["","","   %","",""],"hit":["="],"wrong":{},"prods":[{"n":"シクロヘキサン","s":["","","   &","",""],"main":true,"note":""}],"rule":"環の中の C=C でも同じ規則"},
+  {"n":"1,3-ブタジエン（H2 を十分に）","s":["CH2=CH-CH=CH2"],"hit":["="],"wrong":{},"prods":[{"n":"ブタン","s":["CH3-CH2-CH2-CH3"],"main":true,"note":"H2 が2分子付加する"}],"rule":"C=C が2個 → H2 は2分子"},
+  {"n":"スチレン（おだやかな条件）","s":["","      --CH=CH2","   @","",""],"hit":["="],"wrong":{"@":"ベンゼン環は安定なので、おだやかな条件では付加しません。"},"prods":[{"n":"エチルベンゼン","s":["","      --CH2-CH3","   @","",""],"main":true,"note":""}],"rule":"側鎖の C=C だけに付加し、ベンゼン環は残る"}]},
+"addBr2":{"name":"臭素の付加","gen":"R–CH=CH–R' + Br2 → R–CHBr–CHBr–R'","cut":"C=C のうち1本と Br–Br","made":"C–Br が2本","out":"なし","note":"触媒はいらない。臭素水では、OH と Br が付いた化合物もできる（発展）。ベンゼンには、この条件では付加しない。","exam":"臭素水の赤褐色が消えたら C=C または C≡C がある、と判定する。","miss":"臭素が付加するのは C=C です。ここには切れて付加できる結合がありません。","pr":[
+  {"n":"1-ブテン","s":["CH2=CH-CH2-CH3"],"hit":["="],"wrong":{},"prods":[{"n":"1,2-ジブロモブタン","s":["CH2-CH-CH2-CH3","|   |","Br  Br"],"main":true,"note":""}],"rule":"C=C の2つの C に Br が1個ずつ"},
+  {"n":"2-ブテン","s":["CH3-CH=CH-CH3"],"hit":["="],"wrong":{},"prods":[{"n":"2,3-ジブロモブタン","s":["CH3-CH-CH-CH3","    |  |","    Br Br"],"main":true,"note":"不斉炭素原子が2個ある"}],"rule":"C=C の2つの C に Br が1個ずつ"},
+  {"n":"シクロヘキセン","s":["","","   %","",""],"hit":["="],"wrong":{},"prods":[{"n":"1,2-ジブロモシクロヘキサン","s":["","      --Br","   &","      --Br",""],"main":true,"note":"発展：2つの Br は環の反対側に付く（トランス形）"}],"rule":"環の中の C=C でも同じ規則"},
+  {"n":"スチレン","s":["","      --CH=CH2","   @","",""],"hit":["="],"wrong":{"@":"ベンゼン環に Br2 は付加しません。鉄触媒があれば置換が起こります。"},"prods":[{"n":"1,2-ジブロモ-1-フェニルエタン","s":["","      --CHBr-CH2Br","   @","",""],"main":true,"note":""}],"rule":"側鎖の C=C だけに付加する"}]},
+"polym":{"name":"付加重合","gen":"n CH2=CH–X → [–CH2–CH(X)–]n","cut":"C=C のうち1本","made":"となりの分子との C–C","out":"なし","note":"出ていく分子がないので、単量体と重合体の組成式は同じ。","exam":"重合体の構造から単量体を書く（主鎖の C 2個ずつに区切り、C=C に戻す）。","miss":"つながるのは C=C の2つの C です。ここは側鎖としてそのまま残ります。","pr":[
+  {"n":"スチレン","s":["","      --CH=CH2","   @","",""],"hit":["="],"wrong":{},"prods":[{"n":"ポリスチレン","s":["[-CH2-CH-]n","      |","      C6H5"],"main":true,"note":""}],"rule":"X = C6H5"},
+  {"n":"アクリロニトリル","s":["CH2=CH-CN"],"hit":["="],"wrong":{},"prods":[{"n":"ポリアクリロニトリル","s":["[-CH2-CH-]n","      |","      CN"],"main":true,"note":""}],"rule":"X = CN"},
+  {"n":"テトラフルオロエチレン","s":["CF2=CF2"],"hit":["="],"wrong":{},"prods":[{"n":"ポリテトラフルオロエチレン","s":["[-CF2-CF2-]n"],"main":true,"note":""}],"rule":"H が F でも C=C が開いてつながる"},
+  {"n":"メタクリル酸メチル","s":["    CH3","    |","CH2=C-COO-CH3"],"hit":["="],"wrong":{},"prods":[{"n":"ポリメタクリル酸メチル","s":["      CH3","      |","[-CH2-C-]n","      |","      COO-CH3"],"main":true,"note":""}],"rule":"C=C が開き、CH3 と COOCH3 は側鎖に残る"}]},
+"addHX":{"name":"HX・H2O の付加（アルケン）","gen":"R–CH=CH2 + H–X → R–CHX–CH3（主）","cut":"C=C のうち1本と H–X","made":"C–H と C–X","out":"なし","note":"発展：左右が非対称なアルケンでは2種類できる。H は「H の多い C」に付きやすい（マルコフニコフ則）。","exam":"生成物が1種類か2種類かで、アルケンが左右対称かどうかを判断する。","miss":"H–X が付加するのは C=C です。単結合の部分は変わりません。","pr":[
+  {"n":"1-ブテン ＋ H2O","s":["CH2=CH-CH2-CH3"],"hit":["="],"wrong":{},"prods":[{"n":"2-ブタノール","s":["    OH","    |","CH3-CH-CH2-CH3"],"main":true,"note":"不斉炭素原子があり、鏡像異性体が1組ある"},{"n":"1-ブタノール","s":["CH2-CH2-CH2-CH3","|","OH"],"main":false,"note":""}],"rule":"H は H の多い CH2 側に、OH は枝の多い CH 側に付く"},
+  {"n":"2-ブテン ＋ HCl","s":["CH3-CH=CH-CH3"],"hit":["="],"wrong":{},"prods":[{"n":"2-クロロブタン","s":["    Cl","    |","CH3-CH-CH2-CH3"],"main":true,"note":"鏡像異性体が1組ある"}],"rule":"C=C の左右が同じ → 構造異性体は1種類"},
+  {"n":"2-メチル-2-ブテン ＋ HCl","s":["CH3-C=CH-CH3","    |","    CH3"],"hit":["="],"wrong":{},"prods":[{"n":"2-クロロ-2-メチルブタン","s":["    Cl","    |","CH3-C-CH2-CH3","    |","    CH3"],"main":true,"note":""},{"n":"2-クロロ-3-メチルブタン","s":["       Cl","       |","CH3-CH-CH-CH3","    |","    CH3"],"main":false,"note":"鏡像異性体が1組ある"}],"rule":"第三級カルボカチオンのほうが安定 → Cl は枝の多い C に"},
+  {"n":"1-メチルシクロヘキセン ＋ H2O","s":["","      --CH3","   %","",""],"hit":["="],"wrong":{},"prods":[{"n":"1-メチルシクロヘキサノール","s":["CH2-CH2   CH3","|      ` /","CH2     C","|      / `","CH2-CH2   OH"],"main":true,"note":""},{"n":"2-メチルシクロヘキサノール","s":["","      --CH3","   &","      --OH",""],"main":false,"note":"不斉炭素原子が2個あり、立体異性体がある"}],"rule":"OH は CH3 の付いた C（枝の多い側）に付く"}]},
+"dehydIntra":{"name":"アルコールの分子内脱水","gen":"R–CH2–CH(OH)–R' → R–CH=CH–R' + H2O","cut":"C–OH と、となりの C–H","made":"C=C","out":"H2O","note":"低めの温度ではエーテルができる（分子間脱水）。発展：二重結合のでき方が複数あるときは、置換基の多いアルケンが主（ザイツェフ則）。","exam":"生成するアルケンの数（シス・トランスも数える）から、もとのアルコールを決める。","miss":"外れるのは –OH と、「–OH の付いた C のとなりの C」にある H です。ここは離れすぎています。","pr":[
+  {"n":"2-ブタノール","s":["        OH","        |","CH3-CH2-CH-CH3"],"hit":["OH","CH","CH2","CH3#2"],"wrong":{},"prods":[{"n":"トランス-2-ブテン","s":["H3C     H","   `   /","    C=C","   /   `","  H     CH3"],"main":true,"note":""},{"n":"シス-2-ブテン","s":["H3C     CH3","   `   /","    C=C","   /   `","  H     H"],"main":false,"note":""},{"n":"1-ブテン","s":["CH3-CH2-CH=CH2"],"main":false,"note":""}],"rule":"となりの C が左右にある → 2方向。2-ブテンにはシス・トランスもある"},
+  {"n":"2-メチル-2-ブタノール","s":["        OH","        |","CH3-CH2-C-CH3","        |","        CH3"],"hit":["OH","C","CH2","CH3#2","CH3#3"],"wrong":{},"prods":[{"n":"2-メチル-2-ブテン","s":["CH3-CH=C-CH3","       |","       CH3"],"main":true,"note":""},{"n":"2-メチル-1-ブテン","s":["CH3-CH2-C=CH2","        |","        CH3"],"main":false,"note":""}],"rule":"置換基の多い（C=C に H が少ない）ほうが主"},
+  {"n":"シクロヘキサノール","s":["","      --OH","   &","",""],"hit":["OH","v2","v1","v3"],"wrong":{},"prods":[{"n":"シクロヘキセン","s":["","","   %","",""],"main":true,"note":""}],"rule":"左右のとなりは同じ → 1種類。環が小さいのでシス形だけ"},
+  {"n":"3-ペンタノール","s":["        OH","        |","CH3-CH2-CH-CH2-CH3"],"hit":["OH","CH","CH2"],"wrong":{},"prods":[{"n":"トランス-2-ペンテン","s":["H3C     H","   `   /","    C=C","   /   `","  H     CH2-CH3"],"main":true,"note":""},{"n":"シス-2-ペンテン","s":["H3C     CH2-CH3","   `   /","    C=C","   /   `","  H     H"],"main":false,"note":""}],"rule":"左右が同じ → 位置は1種類、シス・トランスで2種類"}]},
+"addAlkyne":{"name":"アルキンへの付加","gen":"R–C≡C–H + X–Y → R–CX=CHY","cut":"C≡C のうち1本と X–Y","made":"C–X と C–Y","out":"なし","note":"1分子付加すると C=C が残るので、もう1分子付加できる。水の付加だけは、できたものがすぐ異性化する。","exam":"付加した H2・Br2 の量が、C≡C 1個につき2分子であることを使う。","miss":"付加が起こるのは C≡C です。","pr":[
+  {"n":"プロピン ＋ HCl（1分子）","s":["CH3-C#C-H"],"hit":["≡"],"wrong":{},"prods":[{"n":"2-クロロプロペン","s":["    Cl","    |","CH3-C=CH2"],"main":true,"note":""},{"n":"トランス-1-クロロプロペン","s":["H3C     H","   `   /","    C=C","   /   `","  H     Cl"],"main":false,"note":""},{"n":"シス-1-クロロプロペン","s":["H3C     Cl","   `   /","    C=C","   /   `","  H     H"],"main":false,"note":""}],"rule":"H は H の多い C に付きやすい"},
+  {"n":"2-ブチン ＋ H2（1分子）","s":["CH3-C#C-CH3"],"hit":["≡"],"wrong":{},"prods":[{"n":"シス-2-ブテン","s":["H3C     CH3","   `   /","    C=C","   /   `","  H     H"],"main":true,"note":"発展：触媒の表面で同じ側から H が付くので、シス形が主"},{"n":"トランス-2-ブテン","s":["H3C     H","   `   /","    C=C","   /   `","  H     CH3"],"main":false,"note":""}],"rule":"C≡C のうち1本だけが切れる"},
+  {"n":"1-ブチン ＋ Br2（1分子）","s":["CH3-CH2-C#C-H"],"hit":["≡"],"wrong":{},"prods":[{"n":"トランス-1,2-ジブロモ-1-ブテン","s":["CH3-CH2     Br","       `   /","        C=C","       /   `","     Br     H"],"main":true,"note":""},{"n":"シス-1,2-ジブロモ-1-ブテン","s":["CH3-CH2     H","       `   /","        C=C","       /   `","     Br     Br"],"main":false,"note":""}],"rule":"2つの Br は、C≡C の両端の C に1個ずつ"}]},
+"ketoenol":{"name":"アルキンへの水の付加と異性化","gen":"R–C≡CH + H2O → [R–C(OH)=CH2] → R–CO–CH3","cut":"C≡C のうち1本と H–OH、続いて O–H","made":"C–H と C=O","out":"なし","note":"C=C に –OH が直接付いた形（エノール形）は不安定で、すぐに C=O の形（ケト形）に変わる。アセチレンだけがアルデヒドになり、ほかのアルキンはケトンになる。","exam":"エステルを加水分解して「予想したアルコール」でなくアルデヒドやケトンが出たら、エノール形のエステルだったと考える。","miss":"水が付加するのは C≡C です。","pr":[
+  {"n":"プロピン","s":["CH3-C#C-H"],"hit":["≡"],"wrong":{},"prods":[{"n":"アセトン","s":["    O","    :","CH3-C-CH3"],"main":true,"note":""},{"n":"プロピオンアルデヒド","s":["        O","        :","CH3-CH2-C-H"],"main":false,"note":"ごくわずか"}],"rule":"H は末端の C に、O は中の C に付く"},
+  {"n":"2-ブチン","s":["CH3-C#C-CH3"],"hit":["≡"],"wrong":{},"prods":[{"n":"2-ブタノン","s":["    O","    :","CH3-C-CH2-CH3"],"main":true,"note":""}],"rule":"左右対称 → 1種類"},
+  {"n":"2-ペンチン","s":["CH3-C#C-CH2-CH3"],"hit":["≡"],"wrong":{},"prods":[{"n":"2-ペンタノン","s":["    O","    :","CH3-C-CH2-CH2-CH3"],"main":false,"note":""},{"n":"3-ペンタノン","s":["        O","        :","CH3-CH2-C-CH2-CH3"],"main":false,"note":""}],"rule":"どちらの C にも枝が1つ → ほぼ同じようにできる"},
+  {"n":"フェニルアセチレン","s":["","      --C#C-H","   @","",""],"hit":["≡"],"wrong":{"@":"ベンゼン環に水は付加しません。"},"prods":[{"n":"アセトフェノン","s":["","      --CO-CH3","   @","",""],"main":true,"note":""}],"rule":"O は枝の多い（環の付いた）C に付く"}]},
+"ox1":{"name":"第一級アルコール・アルデヒドの酸化","gen":"R–CH2–OH → R–CHO → R–COOH","cut":"O–H と、同じ C の C–H","made":"C=O、続いて C–OH","out":"H2O（酸化剤の O と結びつく）","note":"アルデヒドで止めたいときは、できたものをすぐ蒸留で取り出す。硫酸酸性の KMnO4 では、カルボン酸まで進みやすい。","exam":"酸化生成物が還元性を示す → 第一級。銀鏡反応をしない中性物質 → 第二級。","miss":"酸化で変わるのは「–OH とその付け根の C」です。ここの C–H は変わりません。","pr":[
+  {"n":"1-ブタノール","s":["CH3-CH2-CH2-CH2-OH"],"hit":["CH2#3","OH"],"wrong":{},"prods":[{"n":"ブタナール","s":["            O","            :","CH3-CH2-CH2-C-H"],"main":false,"note":"途中でできる"},{"n":"ブタン酸（酪酸）","s":["            O","            :","CH3-CH2-CH2-C-OH"],"main":true,"note":"十分に酸化したとき"}],"rule":"–CH2–OH → –CHO → –COOH"},
+  {"n":"2-メチル-1-プロパノール","s":["CH3-CH-CH2-OH","    |","    CH3"],"hit":["CH2","OH"],"wrong":{},"prods":[{"n":"2-メチルプロパナール","s":["       O","       :","CH3-CH-C-H","    |","    CH3"],"main":false,"note":"途中でできる"},{"n":"2-メチルプロパン酸","s":["       O","       :","CH3-CH-C-OH","    |","    CH3"],"main":true,"note":"十分に酸化したとき"}],"rule":"枝があっても、–OH の付け根が CH2 なら第一級"},
+  {"n":"ベンジルアルコール","s":["","      --CH2-OH","   @","",""],"hit":["CH2","OH"],"wrong":{"@":"ベンゼン環は安定で、この条件では酸化されません。"},"prods":[{"n":"ベンズアルデヒド","s":["","      --CHO","   @","",""],"main":false,"note":"途中でできる"},{"n":"安息香酸","s":["","      --COOH","   @","",""],"main":true,"note":"十分に酸化したとき"}],"rule":"環に付いた –CH2–OH も第一級アルコール"},
+  {"n":"エチレングリコール","s":["HO-CH2-CH2-OH"],"hit":["HO","CH2","OH"],"wrong":{},"prods":[{"n":"グリコールアルデヒド","s":["       O","       :","HO-CH2-C-H"],"main":false,"note":"途中の1つ"},{"n":"シュウ酸","s":["HOOC-COOH"],"main":true,"note":"両端とも十分に酸化。条件が強いと CO2 まで進む"}],"rule":"両端の –CH2–OH がそれぞれ変わる"}]},
+"ox2":{"name":"第二級・第三級アルコールの酸化","gen":"R–CH(OH)–R' → R–CO–R'　（R3C–OH は進まない）","cut":"O–H と、同じ C の C–H","made":"C=O","out":"H2O（酸化剤の O と結びつく）","note":"ケトンは C=O の C に H がないので、それ以上は酸化されにくい。第三級アルコールは –OH の付け根の C に H がないので、酸化されにくい。","exam":"「K2Cr2O7 で変化しなかった」→ 第三級アルコール（またはエーテル）と判断する。","miss":"酸化で変わるのは「–OH とその付け根の C」です。ここは変わりません。","pr":[
+  {"n":"2-ブタノール","s":["        OH","        |","CH3-CH2-CH-CH3"],"hit":["OH","CH"],"wrong":{},"prods":[{"n":"2-ブタノン（エチルメチルケトン）","s":["        O","        :","CH3-CH2-C-CH3"],"main":true,"note":""}],"rule":"R–CH(OH)–R' → R–CO–R'"},
+  {"n":"シクロヘキサノール","s":["","      --OH","   &","",""],"hit":["OH","v2"],"wrong":{},"prods":[{"n":"シクロヘキサノン","s":["CH2-CH2","|      `","CH2     C=O","|      /","CH2-CH2"],"main":true,"note":""}],"rule":"環でも、–OH の付け根が CH なら第二級"},
+  {"n":"3-メチル-2-ブタノール","s":["       OH","       |","CH3-CH-CH-CH3","    |","    CH3"],"hit":["OH","CH#2"],"wrong":{"CH#1":"H はありますが –OH が付いていない C です。酸化されるのは –OH の付け根です。"},"prods":[{"n":"3-メチル-2-ブタノン","s":["       O","       :","CH3-CH-C-CH3","    |","    CH3"],"main":true,"note":""}],"rule":"–OH の付け根の C だけを見る"},
+  {"n":"2-メチル-2-ブタノール","s":["        OH","        |","CH3-CH2-C-CH3","        |","        CH3"],"hit":[],"wrong":{"OH":"–OH の付け根の C に H がないので、C=O をつくれません。","C":"この C には H がありません。だから酸化が進みません。"},"prods":[],"rule":"–OH の付け根の C に H がない → 第三級。酸化されにくい"}]},
+"dehydInter":{"name":"アルコールの分子間脱水","gen":"R–OH + H–O–R → R–O–R + H2O","cut":"一方の C–OH と、もう一方の O–H","made":"C–O–C","out":"H2O","note":"同じ濃硫酸でも、約170℃ではアルケンになる（分子内脱水）。第三級アルコールではアルケンができやすい。","exam":"2種類のアルコールを混ぜると、エーテルは3種類できる。","miss":"つながるのは –OH の部分です。炭素の鎖は変わりません。","pr":[
+  {"n":"1-ブタノール","s":["CH3-CH2-CH2-CH2-OH"],"hit":["OH"],"wrong":{},"prods":[{"n":"ジブチルエーテル","s":["C4H9-O-C4H9"],"main":true,"note":""}],"rule":"2分子から H2O が1分子とれる"},
+  {"n":"2-メチル-1-プロパノール","s":["CH3-CH-CH2-OH","    |","    CH3"],"hit":["OH"],"wrong":{},"prods":[{"n":"ジイソブチルエーテル","s":["(CH3)2CH-CH2-O-CH2-CH(CH3)2"],"main":true,"note":""}],"rule":"R–O–R の R に (CH3)2CHCH2– を入れる"},
+  {"n":"1-ブタノールとメタノールの混合物","s":["C4H9-OH    CH3-OH"],"hit":["OH"],"wrong":{},"prods":[{"n":"ジメチルエーテル","s":["CH3-O-CH3"],"main":false,"note":""},{"n":"ブチルメチルエーテル","s":["CH3-O-C4H9"],"main":false,"note":""},{"n":"ジブチルエーテル","s":["C4H9-O-C4H9"],"main":false,"note":""}],"rule":"組み合わせは 同じ＋同じ が2通り、ちがう組が1通り"},
+  {"n":"エチレングリコール（2分子から H2O 1分子）","s":["HO-CH2-CH2-OH"],"hit":["HO","OH"],"wrong":{},"prods":[{"n":"ジエチレングリコール","s":["HO-CH2-CH2-O-CH2-CH2-OH"],"main":true,"note":""}],"rule":"–OH が2個あっても、1か所でつながる形は同じ"}]},
+"na":{"name":"ナトリウムとの反応","gen":"2 R–OH + 2 Na → 2 R–ONa + H2","cut":"O–H","made":"O⁻ と Na⁺ のイオン結合、H–H","out":"H2","note":"エーテルには O–H がないので反応しない。–COOH やフェノール性 –OH も反応する。","exam":"発生した H2 の物質量 × 2 ＝ –OH（と –COOH）の H の物質量。構造異性体のアルコールとエーテルの区別にも使う。","miss":"Na と反応するのは O に付いた H です。C に付いた H は反応しません。","pr":[
+  {"n":"1-ブタノール","s":["CH3-CH2-CH2-CH2-OH"],"hit":["OH"],"wrong":{},"prods":[{"n":"ナトリウムブトキシド","s":["CH3-CH2-CH2-CH2-ONa"],"main":true,"note":"＋ H2（アルコール 2 mol から 1 mol）"}],"rule":"–OH 1個につき H2 は 1/2 分子"},
+  {"n":"エチレングリコール","s":["HO-CH2-CH2-OH"],"hit":["HO","OH"],"wrong":{},"prods":[{"n":"二ナトリウム塩","s":["NaO-CH2-CH2-ONa"],"main":true,"note":"＋ H2（1 mol から 1 mol）"}],"rule":"–OH が2個 → H2 は2倍"},
+  {"n":"グリコール酸","s":["HO-CH2-COOH"],"hit":["HO","COOH"],"wrong":{},"prods":[{"n":"二ナトリウム塩","s":["NaO-CH2-COONa"],"main":true,"note":"＋ H2（1 mol から 1 mol）"}],"rule":"–COOH の H も Na と反応する"},
+  {"n":"エチルメチルエーテル","s":["CH3-O-CH2-CH3"],"hit":[],"wrong":{"O":"この O には H が付いていません。だから H2 は出ません。"},"prods":[],"rule":"O はあるが O–H がない → 反応しない"}]},
+"iodoform":{"name":"ヨードホルム反応","gen":"CH3–CO–R → CHI3 + R–COONa　（CH3–CH(OH)–R も可）","cut":"CH3 と C=O の間の C–C","made":"C–I が3本","out":"CHI3（黄色沈殿）","note":"CH3–CH(OH)–R は、先に I2 で CH3–CO–R に酸化される。R は H か炭化水素基。酢酸や酢酸エチルのように、CO に O が付いたものは反応しない。","exam":"ヨードホルム反応は CH3–CO– または CH3–CH(OH)– をもつかの判定に使う。残りは C が1個減ったカルボン酸の塩。","miss":"反応するのは CH3–CO– または CH3–CH(OH)– のまとまりです。ここは含まれません。","pr":[
+  {"n":"2-ブタノール","s":["        OH","        |","CH3-CH2-CH-CH3"],"hit":["OH","CH","CH3#2"],"wrong":{},"prods":[{"n":"ヨードホルム","s":["CHI3"],"main":true,"note":""},{"n":"プロピオン酸ナトリウム","s":["CH3-CH2-COONa"],"main":true,"note":""}],"rule":"R = C2H5 の CH3–CH(OH)–R"},
+  {"n":"2-ブタノン","s":["    O","    :","CH3-C-CH2-CH3"],"hit":["CH3#1","C","O"],"wrong":{},"prods":[{"n":"ヨードホルム","s":["CHI3"],"main":true,"note":""},{"n":"プロピオン酸ナトリウム","s":["CH3-CH2-COONa"],"main":true,"note":""}],"rule":"R = C2H5 の CH3–CO–R"},
+  {"n":"アセトフェノン","s":["","      --CO-CH3","   @","",""],"hit":["CO","CH3"],"wrong":{},"prods":[{"n":"ヨードホルム","s":["CHI3"],"main":true,"note":""},{"n":"安息香酸ナトリウム","s":["","      --COONa","   @","",""],"main":true,"note":""}],"rule":"R = C6H5 の CH3–CO–R"},
+  {"n":"3-ペンタノン","s":["        O","        :","CH3-CH2-C-CH2-CH3"],"hit":[],"wrong":{"C":"この C=O の両どなりは CH2 です。CH3–CO– の形ではありません。","CH3":"この CH3 は C=O に直接付いていません。"},"prods":[],"rule":"C=O のとなりが CH3 でない → 陰性"},
+  {"n":"1-ブタノール","s":["CH3-CH2-CH2-CH2-OH"],"hit":[],"wrong":{"OH":"–OH の付け根の C に CH3 が直接付いていません。"},"prods":[],"rule":"CH3–CH(OH)– の形がない → 陰性"}]},
+"ester":{"name":"エステル化","gen":"R–CO–OH + H–O–R' ⇄ R–CO–O–R' + H2O","cut":"酸の C–OH と、アルコールの O–H","made":"C–O","out":"H2O","note":"可逆反応で、平衡になる。濃硫酸は触媒と脱水の役目。エステルに残る O はアルコールの O。","exam":"加水分解で出る酸とアルコールの炭素数を合わせて、もとのエステルを組み立てる。","miss":"つながるのは –COOH とアルコールの –OH です。ここは変わりません。","pr":[
+  {"n":"ブタン酸 ＋ エタノール","s":["            O","            :","CH3-CH2-CH2-C-OH"],"hit":["C","OH"],"wrong":{},"prods":[{"n":"ブタン酸エチル（酪酸エチル）","s":["            O","            :","CH3-CH2-CH2-C-O-CH2-CH3"],"main":true,"note":""}],"rule":"R = C3H7、R' = C2H5"},
+  {"n":"2-ブタノール ＋ 酢酸","s":["        OH","        |","CH3-CH2-CH-CH3"],"hit":["OH"],"wrong":{},"prods":[{"n":"酢酸 1-メチルプロピル","s":["    O","    :","CH3-C-O-CH-CH2-CH3","        |","        CH3"],"main":true,"note":"鏡像異性体が1組ある"}],"rule":"アルコールの O はそのまま残り、H だけが外れる"},
+  {"n":"マロン酸 ＋ エタノール","s":["HOOC-CH2-COOH"],"hit":["HOOC","COOH"],"wrong":{},"prods":[{"n":"マロン酸モノエチル","s":["HOOC-CH2-COO-C2H5"],"main":false,"note":"片方だけ。–COOH が残り酸性"},{"n":"マロン酸ジエチル","s":["C2H5-OOC-CH2-COO-C2H5"],"main":false,"note":"両方。中性"}],"rule":"–COOH が2個 → モノとジの2種類"},
+  {"n":"4-ヒドロキシブタン酸（分子内）","s":["HO-CH2-CH2-CH2-COOH"],"hit":["HO","COOH"],"wrong":{},"prods":[{"n":"γ-ブチロラクトン（環状エステル）","s":["CH2-CH2","|   |","CH2 C=O","  ` /","   O"],"main":true,"note":"発展：五員環や六員環ができるときは、分子内でエステル化しやすい"}],"rule":"同じ分子の中の –OH と –COOH でもよい"}]},
+"hydrol":{"name":"エステルの加水分解","gen":"R–CO–O–R' + H2O ⇄ R–COOH + R'–OH","cut":"C(=O)–O の結合と、水の O–H","made":"C–OH と O–H","out":"アルコール（またはフェノール類）","note":"希硫酸などの酸を触媒にすると可逆反応。塩基を使うと最後まで進む（けん化）。","exam":"分子式から O を2個もつ中性物質 → エステルを疑い、加水分解生成物から組み立てる。","miss":"切れるのは C=O のとなりの C–O 結合です。炭化水素の部分は変わりません。","pr":[
+  {"n":"ギ酸プロピル","s":["  O","  :","H-C-O-CH2-CH2-CH3"],"hit":["C","O#2"],"wrong":{},"prods":[{"n":"ギ酸","s":["  O","  :","H-C-OH"],"main":true,"note":""},{"n":"1-プロパノール","s":["CH3-CH2-CH2-OH"],"main":true,"note":""}],"rule":"R = H、R' = C3H7"},
+  {"n":"安息香酸メチル","s":["","      --CO-O-CH3","   @","",""],"hit":["CO","O"],"wrong":{},"prods":[{"n":"安息香酸","s":["","      --COOH","   @","",""],"main":true,"note":""},{"n":"メタノール","s":["CH3-OH"],"main":true,"note":""}],"rule":"R = C6H5、R' = CH3"},
+  {"n":"酢酸フェニル","s":["","      --O-CO-CH3","   @","",""],"hit":["CO","O"],"wrong":{},"prods":[{"n":"フェノール","s":["","      --OH","   @","",""],"main":true,"note":""},{"n":"酢酸","s":["CH3-COOH"],"main":true,"note":""}],"rule":"R' がベンゼン環 → アルコールでなくフェノール類が出る"},
+  {"n":"プロピオン酸ビニル","s":["        O","        :","CH3-CH2-C-O-CH=CH2"],"hit":["C","O#2"],"wrong":{"=":"C=C はこの条件では変わりません。切れるのはエステル結合です。"},"prods":[{"n":"プロピオン酸","s":["CH3-CH2-COOH"],"main":true,"note":""},{"n":"アセトアルデヒド","s":["    O","    :","CH3-C-H"],"main":true,"note":"ビニルアルコールがすぐに異性化したもの"}],"rule":"出てくるアルコールがエノール形 → アルデヒドに変わる"}]},
+"sapon":{"name":"けん化","gen":"R–CO–O–R' + NaOH → R–COONa + R'–OH","cut":"C(=O)–O の結合","made":"C–O⁻（塩）と O–H","out":"アルコール","note":"塩基は触媒ではなく消費される。生じるカルボン酸が塩になるので、逆向きには戻らない。油脂 1 mol には NaOH が 3 mol 必要。","exam":"けん化に必要な NaOH の量から、油脂の分子量やエステル結合の数を求める。","miss":"切れるのは C=O のとなりの C–O 結合です。","pr":[
+  {"n":"安息香酸エチル","s":["","      --CO-O-CH2-CH3","   @","",""],"hit":["CO","O"],"wrong":{},"prods":[{"n":"安息香酸ナトリウム","s":["","      --COONa","   @","",""],"main":true,"note":""},{"n":"エタノール","s":["CH3-CH2-OH"],"main":true,"note":""}],"rule":"R = C6H5、R' = C2H5"},
+  {"n":"酢酸フェニル（NaOH を十分に）","s":["","      --O-CO-CH3","   @","",""],"hit":["CO","O"],"wrong":{},"prods":[{"n":"ナトリウムフェノキシド","s":["","      --ONa","   @","",""],"main":true,"note":"フェノールは酸なので、さらに NaOH と反応する"},{"n":"酢酸ナトリウム","s":["CH3-COONa"],"main":true,"note":""}],"rule":"NaOH は 1 mol に対して 2 mol 必要"},
+  {"n":"グリセリントリステアラート","s":["CH2-O-CO-C17H35","|","CH-O-CO-C17H35","|","CH2-O-CO-C17H35"],"hit":["O","CO"],"wrong":{},"prods":[{"n":"ステアリン酸ナトリウム（3分子）","s":["C17H35-COONa"],"main":true,"note":""},{"n":"グリセリン","s":["CH2-OH","|","CH-OH","|","CH2-OH"],"main":true,"note":""}],"rule":"エステル結合が3個 → NaOH は 3 mol"},
+  {"n":"γ-ブチロラクトン（環状エステル）","s":["CH2-CH2","|   |","CH2 C=O","  ` /","   O"],"hit":["C","O"],"wrong":{},"prods":[{"n":"4-ヒドロキシブタン酸ナトリウム","s":["HO-CH2-CH2-CH2-COONa"],"main":true,"note":""}],"rule":"環なので、R–COONa と R'–OH が1つの分子になる"}]},
+"anhyd":{"name":"カルボン酸の脱水（酸無水物）","gen":"R–COOH + HOOC–R → R–CO–O–CO–R + H2O","cut":"一方の C–OH と、もう一方の O–H","made":"C–O–C","out":"H2O","note":"1分子の中で起こるのは、2つの –COOH が近くて五員環（または六員環）をつくれるとき。離れていると起こらない。","exam":"加熱で水がとれる → マレイン酸（シス形）・フタル酸（o位）と判断する。","miss":"水がとれるのは2つの –COOH の間です。","pr":[
+  {"n":"コハク酸（加熱）","s":["CH2-COOH","|","CH2-COOH"],"hit":["COOH"],"wrong":{},"prods":[{"n":"無水コハク酸","s":["CH2-C=O","|    `","|     O","|    /","CH2-C=O"],"main":true,"note":""}],"rule":"五員環ができる位置に –COOH が2個ある"},
+  {"n":"シトラコン酸（メチルマレイン酸・加熱）","s":["HOOC     COOH","    `   /","     C=C","    /   `","   H     CH3"],"hit":["HOOC","COOH"],"wrong":{},"prods":[{"n":"無水シトラコン酸","s":["CH3-C-C=O","    :  `","    :   O","    :  /","   HC-C=O"],"main":true,"note":""}],"rule":"–COOH が同じ側（シス形）にある"},
+  {"n":"イソフタル酸（加熱）","s":["   COOH","   |","","","   @","      --COOH",""],"hit":[],"wrong":{"COOH":"2つの –COOH が m位で離れすぎていて、間で水がとれません。"},"prods":[],"rule":"m位は離れていて環ができない → 酸無水物にならない"},
+  {"n":"ブタン酸（脱水剤と加熱）","s":["            O","            :","CH3-CH2-CH2-C-OH"],"hit":["C","OH"],"wrong":{},"prods":[{"n":"無水ブタン酸（無水酪酸）","s":["     O   O","     :   :","C3H7-C-O-C-C3H7"],"main":true,"note":""}],"rule":"–COOH が1個なら2分子の間で水がとれる"}]},
+"arSub":{"name":"ベンゼン環の置換反応","gen":"Ar–H + X–Y → Ar–X + H–Y","cut":"環の C–H","made":"環の C と X の結合","out":"H⁺（HCl・H2O などになる）","note":"付加ではなく置換になるのは、ベンゼン環の安定さが戻るから。–OH・–CH3・–NH2 は o・p位、–NO2・–COOH・–SO3H は m位に次の置換基が入りやすい（発展）。","exam":"「環の H 1個を置換したとき何種類できるか」で o・m・p を区別する（p体は1種類、o体は2種類、m体は3種類。同じ置換基2個のとき）。","miss":"この位置は、すでに付いている置換基の影響で入りにくい場所か、環の外です。","pr":[
+  {"n":"エチルベンゼン（モノニトロ化）","s":["   CH2-CH3","   |","","","   @","",""],"hit":["v2","v6","v4"],"wrong":{"v3":"m位です。アルキル基があると、o・p位のほうに入りやすくなります。","v5":"m位です。アルキル基があると、o・p位のほうに入りやすくなります。","v1":"この C には H がないので、置換できません。"},"prods":[{"n":"o-エチルニトロベンゼン","s":["   CH2-CH3","   |","","      --NO2","   @","",""],"main":true,"note":""},{"n":"p-エチルニトロベンゼン","s":["   CH2-CH3","   |","","","   @","","","   |","   NO2"],"main":true,"note":""},{"n":"m-エチルニトロベンゼン","s":["   CH2-CH3","   |","","","   @","      --NO2",""],"main":false,"note":"少量"}],"rule":"アルキル基は o・p配向"},
+  {"n":"アニソール（モノニトロ化）","s":["   O-CH3","   |","","","   @","",""],"hit":["v2","v6","v4"],"wrong":{"v3":"m位です。O の電子が＋を助けられるのは o・p位に入ったときです。","v5":"m位です。O の電子が＋を助けられるのは o・p位に入ったときです。","v1":"この C には H がないので、置換できません。"},"prods":[{"n":"o-ニトロアニソール","s":["   O-CH3","   |","","      --NO2","   @","",""],"main":true,"note":""},{"n":"p-ニトロアニソール","s":["   O-CH3","   |","","","   @","","","   |","   NO2"],"main":true,"note":""}],"rule":"–OCH3 は –OH と同じく O の電子で o・p配向"},
+  {"n":"安息香酸エチル（モノニトロ化）","s":["   COO-C2H5","   |","","","   @","",""],"hit":["v3","v5"],"wrong":{"v2":"o位です。電子を引く –COOR のとなりに＋ができて不安定なので、入りにくい。","v6":"o位です。電子を引く –COOR のとなりに＋ができて不安定なので、入りにくい。","v4":"p位です。o位と同じ理由で入りにくい。","v1":"この C には H がないので、置換できません。"},"prods":[{"n":"m-ニトロ安息香酸エチル","s":["   COO-C2H5","   |","","","   @","      --NO2",""],"main":true,"note":""}],"rule":"–COOR は –COOH と同じく m配向"},
+  {"n":"p-ニトロトルエン（もう1つニトロ化）","s":["   CH3","   |","","","   @","","","   |","   NO2"],"hit":["v2","v6"],"wrong":{"v3":"CH3 から見て m位、NO2 から見て o位。どちらから見ても入りにくい位置です。","v5":"CH3 から見て m位、NO2 から見て o位。どちらから見ても入りにくい位置です。","v1":"この C には H がないので、置換できません。","v4":"この C には H がないので、置換できません。"},"prods":[{"n":"2,4-ジニトロトルエン","s":["   CH3","   |","","      --NO2","   @","","","   |","   NO2"],"main":true,"note":""}],"rule":"CH3 から見て o位、NO2 から見て m位 → 2つの配向性が一致"}]},
+"redNO2":{"name":"ニトロ基の還元","gen":"Ar–NO2 → Ar–NH3⁺Cl⁻ →（NaOH）→ Ar–NH2","cut":"N–O が2か所","made":"N–H","out":"H2O","note":"塩酸の中ではアミンが塩になっている。NaOH を加えて塩基性にすると、アミンが遊離する。スズは Sn⁴⁺ まで酸化される。","exam":"「Sn と塩酸、続いて NaOH」と書かれていたら –NO2 → –NH2 と読む。","miss":"スズと塩酸で変わるのは –NO2 です。ここは変わりません。","pr":[
+  {"n":"p-ニトロトルエン","s":["   CH3","   |","","","   @","","","   |","   NO2"],"hit":["NO2"],"wrong":{},"prods":[{"n":"p-トルイジン塩酸塩","s":["   CH3","   |","","","   @","","","   |","   NH3⁺Cl⁻"],"main":false,"note":"塩酸中での形"},{"n":"p-トルイジン","s":["   CH3","   |","","","   @","","","   |","   NH2"],"main":true,"note":"NaOH を加えたあと"}],"rule":"Ar = CH3–C6H4"},
+  {"n":"m-ジニトロベンゼン","s":["   NO2","   |","","","   @","      --NO2",""],"hit":["NO2"],"wrong":{},"prods":[{"n":"m-フェニレンジアミン","s":["   NH2","   |","","","   @","      --NH2",""],"main":true,"note":"NaOH を加えたあと"}],"rule":"–NO2 が2個とも還元される"},
+  {"n":"p-ニトロフェノール","s":["   OH","   |","","","   @","","","   |","   NO2"],"hit":["NO2"],"wrong":{"OH":"フェノール性 –OH は、スズと塩酸では変化しません。"},"prods":[{"n":"p-アミノフェノール","s":["   OH","   |","","","   @","","","   |","   NH2"],"main":true,"note":"液を中性付近にして取り出す。強塩基では –OH が塩になる"}],"rule":"–OH は変わらず –NO2 だけが変わる"}]},
+"acidbase":{"name":"酸・塩基の反応と弱酸（弱塩基）の遊離","gen":"弱酸の塩 + 強い酸 → 弱酸 + 強い酸の塩","cut":"O–H や N–H（H⁺ の受け渡し）","made":"O–H や N–H","out":"場合により CO2 など","note":"酸の強さは 塩酸・硫酸・スルホン酸 ＞ カルボン酸 ＞ 炭酸 ＞ フェノール類。強いほうの酸が H⁺ を渡す。","exam":"NaHCO3 で CO2 が出る → –COOH。CO2 を通じて遊離する → フェノール類。抽出分離の問題の中心。","miss":"H⁺ をやりとりするのは、酸性・塩基性を示す官能基だけです。","pr":[
+  {"n":"プロピオン酸ナトリウム ＋ 塩酸","s":["CH3-CH2-COONa"],"hit":["COONa"],"wrong":{},"prods":[{"n":"プロピオン酸","s":["CH3-CH2-COOH"],"main":true,"note":"＋ NaCl"}],"rule":"弱酸の塩 ＋ 強酸 → 弱酸"},
+  {"n":"m-メチル安息香酸 ＋ NaHCO3","s":["   COOH","   |","","","   @","      --CH3",""],"hit":["COOH"],"wrong":{},"prods":[{"n":"m-メチル安息香酸ナトリウム","s":["   COONa","   |","","","   @","      --CH3",""],"main":true,"note":"＋ H2O ＋ CO2"}],"rule":"カルボン酸は炭酸より強い → 炭酸を追い出す"},
+  {"n":"2,4-ジメチルフェノールの Na 塩 ＋ CO2","s":["   ONa","   |","","      --CH3","   @","","","   |","   CH3"],"hit":["ONa"],"wrong":{},"prods":[{"n":"2,4-ジメチルフェノール","s":["   OH","   |","","      --CH3","   @","","","   |","   CH3"],"main":true,"note":"＋ NaHCO3"}],"rule":"炭酸はフェノール類より強い → フェノール類が遊離"},
+  {"n":"p-トルイジン塩酸塩 ＋ NaOH","s":["   CH3","   |","","","   @","","","   |","   NH3⁺Cl⁻"],"hit":["NH3⁺Cl⁻"],"wrong":{},"prods":[{"n":"p-トルイジン","s":["   CH3","   |","","","   @","","","   |","   NH2"],"main":true,"note":"＋ NaCl ＋ H2O"}],"rule":"弱塩基の塩 ＋ 強塩基 → 弱塩基"}]},
+"acetyl":{"name":"アセチル化","gen":"R–OH（R–NH2）+ (CH3CO)2O → R–O–CO–CH3（R–NH–CO–CH3）+ CH3COOH","cut":"O–H や N–H と、無水酢酸の C–O","made":"C(=O)–O や C(=O)–N","out":"酢酸 CH3COOH","note":"酢酸より無水酢酸のほうが反応しやすく、水が出ないので逆反応も起こりにくい。","exam":"アセチル化で分子量は1か所につき 42 増える。増えた量から –OH・–NH2 の数を求める。","miss":"アセチル基が付くのは –OH や –NH2 です。ここには付きません。","pr":[
+  {"n":"p-トルイジン","s":["   CH3","   |","","","   @","","","   |","   NH2"],"hit":["NH2"],"wrong":{},"prods":[{"n":"N-(4-メチルフェニル)アセトアミド","s":["   CH3","   |","","","   @","","","   |","   NH-CO-CH3"],"main":true,"note":""}],"rule":"–NH2 の H 1個が –COCH3 に"},
+  {"n":"p-アミノフェノール（無水酢酸 1分子）","s":["   OH","   |","","","   @","","","   |","   NH2"],"hit":["NH2"],"wrong":{"OH":"–OH もアセチル化されますが、無水酢酸が1分子だけなら、反応しやすい –NH2 が先です。"},"prods":[{"n":"アセトアミノフェン（p-アセトアミドフェノール）","s":["   OH","   |","","","   @","","","   |","   NH-CO-CH3"],"main":true,"note":"解熱鎮痛剤"}],"rule":"–NH2 のほうが –OH より反応しやすい"},
+  {"n":"ベンジルアルコール","s":["","      --CH2-OH","   @","",""],"hit":["OH"],"wrong":{},"prods":[{"n":"酢酸ベンジル","s":["","      --CH2-O-CO-CH3","   @","",""],"main":true,"note":""}],"rule":"アルコールの –OH でも同じ"},
+  {"n":"エチレングリコール（無水酢酸を十分に）","s":["HO-CH2-CH2-OH"],"hit":["HO","OH"],"wrong":{},"prods":[{"n":"エチレングリコールジアセタート","s":["CH3-CO-O-CH2-CH2-O-CO-CH3"],"main":true,"note":"分子量は 42 × 2 ＝ 84 増える"}],"rule":"–OH が2個 → 2か所"}]},
+"diazo":{"name":"ジアゾ化","gen":"Ar–NH2 + NaNO2 + 2HCl → Ar–N2Cl + NaCl + 2H2O","cut":"N–H が2本","made":"N≡N","out":"H2O","note":"ジアゾニウム塩は不安定なので 5℃以下で行う。温めると窒素を出して分解する。","exam":"「氷冷しながら NaNO2 と塩酸」＝ ジアゾ化。次にフェノール類の塩を加えて染料をつくる流れで出る。","miss":"ジアゾ化されるのは、環に直接付いた –NH2 です。","pr":[
+  {"n":"p-トルイジン","s":["   CH3","   |","","","   @","","","   |","   NH2"],"hit":["NH2"],"wrong":{},"prods":[{"n":"塩化 p-メチルベンゼンジアゾニウム","s":["   CH3","   |","","","   @","","","   |","   N⁺#N Cl⁻"],"main":true,"note":""}],"rule":"Ar = CH3–C6H4"},
+  {"n":"スルファニル酸","s":["   SO3H","   |","","","   @","","","   |","   NH2"],"hit":["NH2"],"wrong":{},"prods":[{"n":"p-ジアゾベンゼンスルホン酸","s":["   SO3⁻","   |","","","   @","","","   |","   N⁺#N"],"main":true,"note":"メチルオレンジの原料。分子内で塩になっている"}],"rule":"–SO3H は残る"},
+  {"n":"m-クロロアニリン","s":["   Cl","   |","","","   @","      --NH2",""],"hit":["NH2"],"wrong":{},"prods":[{"n":"塩化 m-クロロベンゼンジアゾニウム","s":["   Cl","   |","","","   @","      --N⁺#N Cl⁻",""],"main":true,"note":""}],"rule":"–Cl は残る"}]},
+"coupling":{"name":"ジアゾカップリング","gen":"Ar–N2⁺ + Ar'–O⁻ → Ar–N=N–Ar'–OH","cut":"環の C–H（p位）","made":"C–N","out":"H⁺","note":"入る位置は –O⁻ の p位が主。p位がふさがっていれば o位に入る。ジアゾニウム塩が分解しないように冷やして行う。","exam":"アゾ染料の構造から、もとのアミンとフェノール類を逆算する（–N=N– の両側で切る）。","miss":"–N2⁺ が結びつくのは、–O⁻ などから見て p位（ふさがっていれば o位）です。","pr":[
+  {"n":"o-クレゾールの Na 塩 ＋ 塩化ベンゼンジアゾニウム","s":["   CH3","   |","","      --ONa","   @","",""],"hit":["v5"],"wrong":{"v3":"o位です。p位が空いているので、そちらが優先します。"},"prods":[{"n":"4-フェニルアゾ-2-メチルフェノール","s":["","      --N=N--     --CH3","   @           @","                  --OH",""],"main":true,"note":"酸性にしたときの形"}],"rule":"–O⁻ の p位が空いている → p位に入る"},
+  {"n":"p-クレゾールの Na 塩 ＋ 塩化ベンゼンジアゾニウム","s":["","           --ONa","        @"," CH3--",""],"hit":["v1","v3"],"wrong":{"v5":"p位ですが、CH3 が付いていて H がありません。"},"prods":[{"n":"2-フェニルアゾ-4-メチルフェノール","s":["               OH","               |","","      --N=N--","   @           @","","","               |","               CH3"],"main":true,"note":"酸性にしたときの形"}],"rule":"p位に CH3 があってふさがっている → o位に入る"},
+  {"n":"N,N-ジメチルアニリン ＋ 塩化ベンゼンジアゾニウム","s":["","      --N(CH3)2","   @","",""],"hit":["v5"],"wrong":{},"prods":[{"n":"p-ジメチルアミノアゾベンゼン","s":["","      --N=N--","   @           @","                  --N(CH3)2",""],"main":true,"note":""}],"rule":"–N(CH3)2 も電子を環に送る → p位"}]},
+"diazoDec":{"name":"ジアゾニウム塩の分解","gen":"Ar–N2Cl + H2O → Ar–OH + N2 + HCl","cut":"C–N と、水の O–H","made":"C–OH","out":"N2、HCl","note":"5℃を超えると進みやすくなる。カップリングの前に温まると、この副反応でフェノール類ができる。","exam":"「冷やさずに反応させたら気体が発生した」→ N2 と、フェノール類の生成を答える。","miss":"外れるのは –N2⁺ です。ほかの置換基は変わりません。","pr":[
+  {"n":"塩化 p-メチルベンゼンジアゾニウム","s":["   CH3","   |","","","   @","","","   |","   N⁺#N Cl⁻"],"hit":["N⁺","N"],"wrong":{},"prods":[{"n":"p-クレゾール","s":["   CH3","   |","","","   @","","","   |","   OH"],"main":true,"note":"＋ N2 ＋ HCl"}],"rule":"–N2⁺ のあった場所に –OH"},
+  {"n":"塩化 p-クロロベンゼンジアゾニウム","s":["   Cl","   |","","","   @","","","   |","   N⁺#N Cl⁻"],"hit":["N⁺","N"],"wrong":{},"prods":[{"n":"p-クロロフェノール","s":["   Cl","   |","","","   @","","","   |","   OH"],"main":true,"note":"＋ N2 ＋ HCl"}],"rule":"環に付いた –Cl は変わらない"},
+  {"n":"塩化 m-ニトロベンゼンジアゾニウム","s":["   NO2","   |","","","   @","      --N⁺#N Cl⁻",""],"hit":["N⁺","N"],"wrong":{},"prods":[{"n":"m-ニトロフェノール","s":["   NO2","   |","","","   @","      --OH",""],"main":true,"note":"＋ N2 ＋ HCl"}],"rule":"位置関係（m位）は保たれる"}]},
+"arAdd":{"name":"ベンゼン環への付加","gen":"C6H5–R + 3H2 → C6H11–R","cut":"環の二重結合にあたる3本分","made":"C–H（または C–Cl）が6本","out":"なし","note":"ベンゼン環は安定なので、触媒と加圧（H2）、または光（Cl2）といった強い条件が必要。","exam":"同じ Cl2 でも「鉄触媒なら置換、光なら付加」を条件で見分ける。","miss":"付加が起こるのは環そのものです。単結合の側鎖は変わりません。","pr":[
+  {"n":"エチルベンゼン ＋ 3H2","s":["","      --CH2-CH3","   @","",""],"hit":["@"],"wrong":{},"prods":[{"n":"エチルシクロヘキサン","s":["","      --CH2-CH3","   &","",""],"main":true,"note":""}],"rule":"環1個につき H2 は3分子"},
+  {"n":"スチレン ＋ 4H2（強い条件）","s":["","      --CH=CH2","   @","",""],"hit":["@","="],"wrong":{},"prods":[{"n":"エチルシクロヘキサン","s":["","      --CH2-CH3","   &","",""],"main":true,"note":""}],"rule":"環に3分子、側鎖の C=C に1分子"},
+  {"n":"アニソール ＋ 3H2","s":["","      --O-CH3","   @","",""],"hit":["@"],"wrong":{},"prods":[{"n":"メトキシシクロヘキサン","s":["","      --O-CH3","   &","",""],"main":true,"note":""}],"rule":"置換基はそのまま残る"}]},
+"cumene":{"name":"クメン法","gen":"Ar–CH(CH3)2 →（O2）→ Ar–C(CH3)2–O–OH →（希硫酸）→ Ar–OH + (CH3)2CO","cut":"側鎖の C–H、続いて O–O と 環–C","made":"環–O と C=O","out":"アセトン（ケトン）","note":"1段目（アルキル化）では、プロペンの H の少ないほうの C が環に付く。工業的なフェノールの製法で、アセトンも同時に得られる。","exam":"ベンゼンとプロペンからフェノールとアセトンができる、という流れの空所補充と量的関係で出る。","miss":"酸素が入るのは、環に直接付いた C–H です。","pr":[
+  {"n":"p-イソプロピルトルエン","s":["CH3-CH-CH3","    |","","","    @","","","    |","    CH3"],"hit":["CH"],"wrong":{},"prods":[{"n":"p-クレゾール","s":["   OH","   |","","","   @","","","   |","   CH3"],"main":true,"note":""},{"n":"アセトン","s":["    O","    :","CH3-C-CH3"],"main":true,"note":""}],"rule":"環に付いた –CH(CH3)2 が –OH とアセトンに分かれる"},
+  {"n":"s-ブチルベンゼン","s":["CH3-CH-CH2-CH3","    |","","","    @","",""],"hit":["CH"],"wrong":{},"prods":[{"n":"フェノール","s":["   OH","   |","","","   @","",""],"main":true,"note":""},{"n":"2-ブタノン","s":["    O","    :","CH3-C-CH2-CH3"],"main":true,"note":""}],"rule":"側鎖が –CH(CH3)(C2H5) → ケトンは CH3–CO–C2H5"},
+  {"n":"m-ジイソプロピルベンゼン","s":["CH3-CH-CH3","    |","","","    @","       --CH(CH3)2",""],"hit":["CH","CH(CH3)2"],"wrong":{},"prods":[{"n":"レゾルシノール","s":["   OH","   |","","","   @","      --OH",""],"main":true,"note":""},{"n":"アセトン（2分子）","s":["    O","    :","CH3-C-CH3"],"main":true,"note":""}],"rule":"2か所で同じ反応 → アセトンも2分子"}]},
+"toPhenol":{"name":"フェノール類の合成（置きかえ）","gen":"Ar–SO3H（Ar–Cl）→ Ar–ONa → Ar–OH","cut":"環の C–S（C–Cl）","made":"環の C–O","out":"Na2SO3（NaCl）、H2O","note":"どちらも強い条件が必要。まず塩（–ONa）ができ、酸を加えるとフェノール類になる。クロロベンゼンの –Cl は、ふつうの条件では置きかわらない。","exam":"フェノールの3つの製法（クメン法・アルカリ融解・クロロベンゼン経由）を、試薬と条件から見分ける。","miss":"アルカリ融解で置きかわるのは –SO3H です。","pr":[
+  {"n":"p-トルエンスルホン酸（アルカリ融解 → 酸）","s":["   CH3","   |","","","   @","","","   |","   SO3H"],"hit":["SO3H"],"wrong":{},"prods":[{"n":"p-クレゾール","s":["   CH3","   |","","","   @","","","   |","   OH"],"main":true,"note":""}],"rule":"–SO3H のあった場所に –OH"},
+  {"n":"m-ベンゼンジスルホン酸（アルカリ融解 → 酸）","s":["   SO3H","   |","","","   @","      --SO3H",""],"hit":["SO3H"],"wrong":{},"prods":[{"n":"レゾルシノール","s":["   OH","   |","","","   @","      --OH",""],"main":true,"note":""}],"rule":"2か所とも置きかわる"},
+  {"n":"p-エチルベンゼンスルホン酸（アルカリ融解 → 酸）","s":["   CH2-CH3","   |","","","   @","","","   |","   SO3H"],"hit":["SO3H"],"wrong":{},"prods":[{"n":"p-エチルフェノール","s":["   CH2-CH3","   |","","","   @","","","   |","   OH"],"main":true,"note":""}],"rule":"アルキル基は変わらない"}]},
+"kolbe":{"name":"フェノキシドと CO2 の反応","gen":"Ar–ONa + CO2 → o-HO–Ar–COONa","cut":"o位の C–H と、CO2 の C=O のうち1本","made":"環の C–C","out":"なし（H は O に移る）","note":"高温・高圧の CO2 で進む。常温の水溶液に CO2 を通じただけなら、フェノールが遊離するだけ。","exam":"同じ「ナトリウムフェノキシド＋CO2」でも、条件で生成物がちがうことを問う。","miss":"–COO⁻ が入るのは –O⁻ のとなり、o位です。","pr":[
+  {"n":"p-クレゾールの Na 塩（→ 酸）","s":["","           --ONa","        @"," CH3--",""],"hit":["v1","v3"],"wrong":{},"prods":[{"n":"2-ヒドロキシ-5-メチル安息香酸","s":["        COOH","        |","","           --OH","        @"," CH3--",""],"main":true,"note":""}],"rule":"o位は左右で同じ → 1種類"},
+  {"n":"m-クレゾールの Na 塩（→ 酸）","s":["","      --ONa","   @","","","   |","   CH3"],"hit":["v1","v3"],"wrong":{},"prods":[{"n":"2-ヒドロキシ-4-メチル安息香酸","s":["   COOH","   |","","      --OH","   @","","","   |","   CH3"],"main":true,"note":""},{"n":"2-ヒドロキシ-6-メチル安息香酸","s":["        COOH","        |",""," H3C--     --OH","        @","",""],"main":false,"note":"CH3 とぶつかるので少ない"}],"rule":"o位が2種類 → すいているほうが主"},
+  {"n":"p-クロロフェノールの Na 塩（→ 酸）","s":["","          --ONa","       @"," Cl--",""],"hit":["v1","v3"],"wrong":{},"prods":[{"n":"5-クロロサリチル酸","s":["       COOH","       |","","          --OH","       @"," Cl--",""],"main":true,"note":""}],"rule":"–Cl は変わらず、o位に –COOH"}]},
+"sideOx":{"name":"側鎖の酸化","gen":"Ar–CH2–R → Ar–COOH","cut":"側鎖の C–H と C–C","made":"C=O と C–OH","out":"H2O、CO2 など（余った炭素）","note":"側鎖の長さに関係なく、環に直接付いた C が –COOH になる。その C に H がない側鎖（–C(CH3)3）は酸化されにくい。KMnO4 と反応させたあとは塩なので、酸を加えて取り出す。","exam":"酸化でできるカルボン酸の –COOH の数と位置から、もとの側鎖の数と位置（o・m・p）を決める。","miss":"–COOH になるのは、環に直接付いた C です。ここは CO2 などになって失われるか、変わりません。","pr":[
+  {"n":"エチルベンゼン","s":["","      --CH2-CH3","   @","",""],"hit":["CH2"],"wrong":{"@":"ベンゼン環は安定で、残ります。"},"prods":[{"n":"安息香酸","s":["","      --COOH","   @","",""],"main":true,"note":""}],"rule":"側鎖が長くても –COOH 1個になる"},
+  {"n":"p-エチルトルエン","s":["   CH3","   |","","","   @","","","   |","   CH2-CH3"],"hit":["CH3#1","CH2"],"wrong":{},"prods":[{"n":"テレフタル酸","s":["   COOH","   |","","","   @","","","   |","   COOH"],"main":true,"note":""}],"rule":"側鎖が2本 → –COOH が2個、位置は p のまま"},
+  {"n":"p-ニトロトルエン","s":["   CH3","   |","","","   @","","","   |","   NO2"],"hit":["CH3"],"wrong":{},"prods":[{"n":"p-ニトロ安息香酸","s":["   COOH","   |","","","   @","","","   |","   NO2"],"main":true,"note":""}],"rule":"–NO2 は変わらない"},
+  {"n":"t-ブチルベンゼン","s":["","      --C(CH3)3","   @","",""],"hit":[],"wrong":{"C(CH3)3":"環に直接付いた C に H がないので、酸化が始まりません。"},"prods":[],"rule":"環に付いた C に H がない → 酸化されにくい"}]}
+}
+</script>
+<script type="application/json" id="data-mechanisms">
+{
+"addHX":[
+ {"name":"HCl の付加","simple":0,"atoms":{"R":["CH3","R",0.0,0.0],"a":["CH","CH",1.5,0.0],"b":["CH2","CH2",3.0,0.0],"H":["H","H",3.6,-2.0],"X":["Cl","Cl",5.0,-2.0]},"bonds":{"R~a":1,"a~b":2,"H~X":1},"steps":[
+   {"t":"出会う","x":"二重結合の電子が H⁺ を引きつける。H–Cl の結合の電子は Cl に移る。","ar":["a~b>H","H~X>X"],"dev":1,"hl":["a","b","H"]},
+   {"t":"カルボカチオンができる","x":"H は、H の多いほうの C（CH2）に付いた。＋は枝の多い C に残る。","ar":["X>a"],"mv":{"H":[3.0,-1.3],"X":[1.5,-2.4]},"b":{"a~b":1,"b~H":1,"H~X":0},"q":{"a":"+","X":"−"},"dev":1,"name":"中間体：カルボカチオン（第二級）","hl":["a"]},
+   {"t":"Cl⁻ が結合する","x":"Cl⁻ の電子が、＋の C に結合をつくる。付加の完成。","mv":{"X":[1.5,-1.3]},"b":{"a~X":1},"q":{"a":"","X":""},"lb":{"b":"CH2"},"hl":["X","H"]}]},
+ {"name":"H2O の付加（酸触媒）","simple":0,"atoms":{"R":["CH3","R",0.0,0.0],"a":["CH","CH",1.5,0.0],"b":["CH2","CH2",3.0,0.0],"H":["H","H",3.6,-2.0],"W":["OH2","OH2",5.0,-2.0],"O":["O","O",1.5,-3.2],"h1":["H","H",0.6,-3.9],"h2":["H","H",2.4,-3.9]},"bonds":{"R~a":1,"a~b":2,"H~W":1,"O~h1":1,"O~h2":1},"steps":[
+   {"t":"H⁺ を引きつける","x":"二重結合の電子が、酸の H⁺ を引きつける。","ar":["a~b>H","H~W>W"],"q":{"W":"+"},"dev":1,"hl":["a","b","H"]},
+   {"t":"カルボカチオンができる","x":"＋が枝の多い C にあるほうが安定なので、こちらの道が主になる。","ar":["O>a"],"mv":{"H":[3.0,-1.3],"W":[5.6,-2.4],"O":[1.5,-2.7],"h1":[0.6,-3.4],"h2":[2.4,-3.4]},"b":{"a~b":1,"b~H":1,"H~W":0},"q":{"a":"+","W":""},"dev":1,"name":"中間体：カルボカチオン（第二級）","hl":["a"]},
+   {"t":"H2O が結合する","x":"水の O の電子が、＋の C と結合する。","ar":["O~h2>O"],"mv":{"O":[1.5,-1.4],"h1":[0.7,-2.2],"h2":[2.3,-2.2]},"b":{"a~O":1},"q":{"a":"","O":"+"},"dev":1,"name":"中間体：＋を帯びた O","hl":["O"]},
+   {"t":"H⁺ が外れて完成","x":"H⁺ が水に戻り、アルコールになる。H⁺ は最後に戻るので触媒。","mv":{"h2":[4.6,-2.4],"W":[5.6,-2.4]},"b":{"O~h2":0,"h2~W":1},"q":{"O":"","W":"+"},"hl":["O","h1","H"]}]},
+ {"name":"マルコフニコフ則（2つの道の比較）","simple":0,"atoms":{"R":["CH3","R",0.0,0.0],"a":["CH","CH",1.5,0.0],"b":["CH2","CH2",3.0,0.0],"H":["H⁺","H⁺",3.0,-1.8],"R2":["CH3","R",0.0,3.2],"a2":["CH","CH",1.5,3.2],"b2":["CH2","CH2",3.0,3.2],"H2":["H⁺","H⁺",1.5,1.4]},"bonds":{"R~a":1,"a~b":2,"R2~a2":1,"a2~b2":2},"steps":[
+   {"t":"H⁺ はどちらの C に付く？","x":"上は右の C（CH2）に、下は中央の C（CH）に H⁺ が付く道。","ar":["a~b>H","a2~b2>H2"],"dev":1},
+   {"t":"カルボカチオンを比べる","x":"上は第二級、下は第一級。＋の C に付いた炭化水素基が多いほど、電子が送られて安定になる。","ar":["R~a>a"],"mv":{"H":[3.0,-1.2],"H2":[1.5,2.0]},"b":{"a~b":1,"b~H":1,"a2~b2":1,"a2~H2":1},"q":{"a":"+","b2":"+"},"lb":{"H":"H","H2":"H"},"dev":1,"name":"上：第二級（安定）　下：第一級（不安定）","hl":["a"]},
+   {"t":"安定なほうへ進む","x":"下の道はほとんど通らない。「H は H の多い C へ」という規則の理由。","dev":1,"hl":["a"],"fade":["R2","a2","b2","H2"]}]}],
+"addBr2":[
+ {"name":"臭素の付加","simple":0,"atoms":{"a":["CH2","C",0.0,0.0],"b":["CH2","C",1.7,0.0],"p":["Br","Br",0.85,-1.7],"m":["Br","Br",0.85,-3.1]},"bonds":{"a~b":2,"p~m":1},"steps":[
+   {"t":"Br2 が近づく","x":"二重結合の電子が Br2 の近いほうの Br を引きつけ、Br–Br が切れる。","ar":["a~b>p","p~m>m"],"dev":1,"hl":["a","b"],"bg":"#c8643c"},
+   {"t":"ブロモニウムイオン","x":"Br が2つの C にまたがって結合する。","ar":["m>b","p~b>p"],"mv":{"p":[0.85,-1.15],"m":[2.6,1.9]},"b":{"a~b":1,"a~p":1,"b~p":1,"p~m":0},"q":{"p":"+","m":"−"},"dev":1,"name":"中間体：ブロモニウムイオン","hl":["p"],"bg":"#dba07a"},
+   {"t":"反対側から Br⁻ が結合","x":"2つ目の Br は、1つ目と反対の側から付く。Br2 が使われ、赤褐色が消える。","mv":{"p":[0.0,-1.3],"m":[1.7,1.3]},"b":{"b~p":0,"b~m":1},"q":{"p":"","m":""},"hl":["p","m"],"bg":"#f3efe6"}]}],
+"addH2":[
+ {"name":"水素の付加","simple":1,"atoms":{"a":["CH2","C",0.0,0.0],"b":["CH2","C",1.7,0.0],"h1":["H","H",0.3,2.0],"h2":["H","H",1.4,2.0],"K":["触媒（Ni・Pt の表面）","触媒（Ni・Pt の表面）",0.85,3.0]},"bonds":{"a~b":2,"h1~h2":1},"steps":[
+   {"t":"触媒の表面に集まる","x":"H2 とアルケンが、触媒の表面に集まる。","hl":["a","b","h1","h2"]},
+   {"t":"H–H が切れる","x":"H2 は触媒の上で H に分かれる。","mv":{"h1":[0.0,1.9],"h2":[1.7,1.9]},"b":{"h1~h2":0},"hl":["h1","h2"]},
+   {"t":"C=C の両端に H が付く","x":"C=C のうち1本が切れ、それぞれの C に H が1個ずつ付く。","mv":{"h1":[0.0,1.2],"h2":[1.7,1.2]},"b":{"a~b":1,"a~h1":1,"b~h2":1},"hl":["h1","h2"]}]}],
+"polym":[
+ {"name":"付加重合","simple":1,"atoms":{"a1":["CH2","CH2",0.0,0.0],"b1":["CH","CH",1.3,0.0],"a2":["CH2","CH2",3.0,0.0],"b2":["CH","CH",4.3,0.0],"a3":["CH2","CH2",6.0,0.0],"b3":["CH","CH",7.3,0.0],"x1":["X","X",1.3,1.2],"x2":["X","X",4.3,1.2],"x3":["X","X",7.3,1.2]},"bonds":{"a1~b1":2,"a2~b2":2,"a3~b3":2,"b1~x1":1,"b2~x2":1,"b3~x3":1},"steps":[
+   {"t":"単量体が並ぶ","x":"C=C をもつ分子がたくさんある（X は H や Cl など）。","hl":["a1","b1","a2","b2","a3","b3"]},
+   {"t":"C=C のうち1本が開く","x":"二重結合の1本が切れ、となりと手をつなぐ準備ができる。","mv":{"a1":[0.4,0.0],"b1":[1.7,0.0],"x1":[1.7,1.2],"a3":[5.6,0.0],"b3":[6.9,0.0],"x3":[6.9,1.2]},"b":{"a1~b1":1,"a2~b2":1,"a3~b3":1}},
+   {"t":"次々につながる","x":"何も外れずに、長い鎖になる。","b":{"b1~a2":1,"b2~a3":1},"hl":["b1","a2","b2","a3"]}]}],
+"addAlkyne":[
+ {"name":"アルキンへの付加（HCl の例）","simple":1,"atoms":{"a":["CH","R–C",0.0,0.0],"b":["CH","CH",1.8,0.0],"H":["H","H",1.8,-1.9],"X":["Cl","X",0.2,-1.9]},"bonds":{"a~b":3,"H~X":1},"steps":[
+   {"t":"近づく","x":"C≡C のうち1本の電子が使われる。","hl":["a","b"]},
+   {"t":"1分子が付加","x":"三重結合が二重結合になり、H と X が両側の C に付く。","mv":{"H":[1.8,-1.2],"X":[0.0,-1.2]},"b":{"a~b":2,"a~X":1,"b~H":1,"H~X":0},"hl":["X","H"]},
+   {"t":"まだ C=C が残る","x":"もう1分子付加できる。塩化ビニルのように、付加重合の単量体にもなる。","hl":["a","b"]}]}],
+"ketoenol":[
+ {"name":"水の付加 → ケト・エノール互変異性","simple":0,"atoms":{"R":["H","R",0.0,0.0],"a":["C","C",1.4,0.0],"b":["CH","CH",3.2,0.0],"O":["O","O",1.0,-2.2],"h":["H","H",0.0,-2.6],"k":["H","H",2.6,-2.0]},"bonds":{"R~a":1,"a~b":3,"O~h":1,"O~k":1},"steps":[
+   {"t":"水が付加する（簡略）","x":"C≡C のうち1本に、H と OH が付く。触媒は硫酸水銀(II)。","hl":["a","b"]},
+   {"t":"ビニルアルコール（エノール形）","x":"C=C に –OH が直接付いた形。C=C の電子が H⁺ を受けとり、O–H の電子が C=O をつくる。実際には、酸や水が H⁺ の受けわたしを助ける。","ar":["a~b>h","O~h>a~O"],"mv":{"O":[1.4,-1.4],"h":[2.5,-1.9],"k":[4.1,-0.9]},"b":{"a~b":2,"a~O":1,"O~k":0,"b~k":1},"dev":1,"name":"中間体：エノール形","hl":["O","a","b"]},
+   {"t":"アセトアルデヒド（ケト形）","x":"C=O の形のほうが安定なので、ほとんどがこちらになる。","mv":{"h":[3.2,1.2]},"b":{"a~O":2,"a~b":1,"O~h":0,"b~h":1},"hl":["a","O"]}]}],
+"dehydIntra":[
+ {"name":"分子内脱水（約170℃）","simple":0,"atoms":{"R":["CH3","R",0.0,0.0],"a":["CH","CH",1.5,0.0],"O":["OH","OH",1.5,-1.4],"b":["CH2","CH2",3.0,0.0],"H":["H","H",3.0,-1.3],"P":["H⁺","H⁺",0.0,-2.4]},"bonds":{"R~a":1,"a~O":1,"a~b":1,"b~H":1},"steps":[
+   {"t":"–OH に H⁺ が付く","x":"–OH の O が、濃硫酸の H⁺ を引きつける。","ar":["O>P"],"dev":1,"hl":["O"]},
+   {"t":"H2O として外れる準備","x":"–OH は、H⁺ が付くと H2O として外れやすくなる。","ar":["a~O>O"],"mv":{"P":[1.3,-1.5]},"q":{"O":"+"},"lb":{"O":"OH2","P":""},"dev":1,"name":"中間体：–OH2⁺","hl":["O"]},
+   {"t":"H2O が外れる","x":"カルボカチオンが残る。次に、となりの C–H の電子が C–C の間に入る。","ar":["b~H>a~b"],"mv":{"O":[1.5,-2.8]},"b":{"a~O":0},"q":{"a":"+","O":""},"dev":1,"name":"中間体：カルボカチオン","hl":["a"]},
+   {"t":"H⁺ が外れて C=C ができる","x":"となりの C から H⁺ が外れ、二重結合になる。H⁺ は戻るので、硫酸は触媒。","mv":{"H":[4.4,-2.2]},"b":{"a~b":2,"b~H":0},"q":{"a":""},"lb":{"H":"H⁺","b":"CH2"},"hl":["a","b"]}]},
+ {"name":"ザイツェフ則（2-ブタノール）","simple":0,"atoms":{"m1":["CH3","CH3",0.0,0.0],"l":["CH","CH",1.5,0.0],"Hl":["H","H",1.5,-1.3],"a":["CH","CH",3.0,0.0],"O":["OH2","OH2",3.0,-1.4],"r":["CH2","CH2",4.5,0.0],"Hr":["H","H",4.5,-1.3]},"bonds":{"m1~l":1,"l~a":1,"a~O":1,"a~r":1,"l~Hl":1,"r~Hr":1},"steps":[
+   {"t":"H2O が外れる","x":"–OH に H⁺ が付き、H2O として外れるところから。","ar":["a~O>O"],"q":{"O":"+"},"dev":1,"hl":["O"]},
+   {"t":"H はどちらから外れる？","x":"となりの C は左右にある。左から外れると 2-ブテン、右からだと 1-ブテン。","ar":["l~Hl>l~a"],"mv":{"O":[3.0,-2.9]},"b":{"a~O":0},"q":{"a":"+","O":""},"dev":1,"name":"中間体：カルボカチオン","hl":["l","r"]},
+   {"t":"主生成物は 2-ブテン","x":"C=C に付く炭化水素基が多いほどアルケンは安定。左の H が外れたほうが主（トランス形がさらに多い）。","mv":{"Hl":[0.6,-2.3]},"b":{"l~a":2,"l~Hl":0},"q":{"a":""},"lb":{"Hl":"H⁺"},"dev":1,"hl":["l","a"]}]}],
+"dehydInter":[
+ {"name":"分子間脱水（約130℃）","simple":0,"atoms":{"R1":["CH3","R",0.0,0.0],"a":["CH2","CH2",1.5,0.0],"O1":["OH","OH",1.5,-1.5],"P":["H⁺","H⁺",0.0,-2.4],"O2":["O","O",4.0,0.0],"h":["H","H",4.0,-1.2],"b":["CH2","CH2",5.5,0.0],"R2":["CH3","R",7.0,0.0]},"bonds":{"R1~a":1,"a~O1":1,"O2~h":1,"O2~b":1,"b~R2":1},"steps":[
+   {"t":"一方の –OH に H⁺ が付く","x":"ここまでは分子内脱水と同じ。","ar":["O1>P"],"dev":1,"hl":["O1"]},
+   {"t":"もう1分子のアルコールが近づく","x":"別の分子の O の電子が C を攻撃し、H2O が押し出される。","ar":["O2>a","a~O1>O1"],"mv":{"P":[1.3,-1.6],"O2":[3.6,0.0],"h":[3.6,-1.2],"b":[5.1,0.0],"R2":[6.6,0.0]},"q":{"O1":"+"},"lb":{"O1":"OH2","P":""},"dev":1,"hl":["O2","a"]},
+   {"t":"H2O が外れて C–O ができる","x":"2分子が O でつながった。","ar":["O2~h>O2"],"mv":{"O1":[1.2,-2.8],"O2":[3.0,0.0],"h":[3.0,-1.2],"b":[4.5,0.0],"R2":[6.0,0.0]},"b":{"a~O1":0,"a~O2":1},"q":{"O1":"","O2":"+"},"dev":1,"name":"中間体：＋を帯びた O","hl":["O2"]},
+   {"t":"H⁺ が外れてエーテル","x":"温度が低めだと C–H は切れにくく、エーテルが主になる。約170℃ではアルケンが主。","mv":{"h":[4.0,-2.3]},"b":{"O2~h":0},"q":{"O2":""},"lb":{"h":"H⁺"},"hl":["a","O2","b"]}]}],
+"ox1":[
+ {"name":"第一級アルコールの酸化","simple":1,"atoms":{"R":["CH3","R",0.0,0.0],"a":["C","C",1.5,0.0],"h1":["H","H",1.5,1.3],"h2":["H","H",1.5,-1.3],"O":["O","O",3.0,0.0],"ho":["H","H",4.0,-0.8],"x":["[O]","[O]",4.4,1.7],"y":["[O]","[O]",5.4,-1.6]},"bonds":{"R~a":1,"a~h1":1,"a~h2":1,"a~O":1,"O~ho":1},"steps":[
+   {"t":"–OH の H と、付け根の C の H","x":"[O] は酸化剤から出る O。外れるのは、この2つの H。","hl":["ho","h1"]},
+   {"t":"H が2個外れてアルデヒド","x":"外れた H は [O] と結びついて H2O になる。C と O は二重結合になる。","mv":{"ho":[5.2,1.2],"h1":[4.0,2.6],"x":[4.7,1.9]},"b":{"a~h1":0,"O~ho":0,"a~O":2,"x~ho":1,"x~h1":1},"lb":{"x":"O"},"name":"途中の生成物：アルデヒド","hl":["a","O"]},
+   {"t":"C–H の間に O が入る","x":"アルデヒドには C–H がまだ1つあるので、もう1つ [O] を受けとれる。","mv":{"y":[1.5,-1.3],"h2":[2.4,-1.9]},"b":{"a~h2":0,"a~y":1,"y~h2":1},"lb":{"y":"O"},"hl":["y","h2"]},
+   {"t":"カルボン酸","x":"C に H がなくなり、ここで止まる。","hl":["a","O","y"]}]},
+ {"name":"ギ酸の酸化（簡略版）","simple":1,"atoms":{"h":["H","H",0.0,0.0],"c":["C","C",1.4,0.0],"O":["O","O",1.4,-1.4],"x":["O","O",2.8,0.0],"k":["H","H",3.8,0.7],"y":["[O]","[O]",0.0,2.0]},"bonds":{"h~c":1,"c~O":2,"c~x":1,"x~k":1},"steps":[
+   {"t":"ギ酸には C–H がある","x":"H–CO– は –CHO と同じ構造。だから、まだ酸化される。","hl":["h","c"]},
+   {"t":"H が2個外れる","x":"C–H と O–H の H が [O] と結びつき、H2O になる。","mv":{"h":[0.0,1.4],"y":[1.0,2.2],"k":[2.0,1.4]},"b":{"h~c":0,"x~k":0,"h~y":1,"y~k":1,"c~x":2},"lb":{"y":"O"},"hl":["c","O","x"]},
+   {"t":"CO2 になる","x":"C がもう酸化されない形まで進んだ。","hl":["O","c","x"]}]},
+ {"name":"シュウ酸の酸化（簡略版）","simple":1,"atoms":{"a":["C","C",0.0,0.0],"b":["C","C",1.5,0.0],"p":["O","O",0.0,-1.4],"q":["O","O",1.5,-1.4],"x":["O","O",-1.2,0.8],"y":["O","O",2.7,0.8],"h":["H","H",-1.2,2.0],"k":["H","H",2.7,2.0],"z":["[O]","[O]",0.75,2.6]},"bonds":{"a~b":1,"a~p":2,"b~q":2,"a~x":1,"b~y":1,"x~h":1,"y~k":1},"steps":[
+   {"t":"C–C の両側に C=O","x":"–CHO はないが、2つの –COOH が直接つながっている。","hl":["a","b"]},
+   {"t":"C–C が切れ、H が外れる","x":"H 2個は [O] と結びついて H2O になる。","mv":{"a":[-0.5,0.0],"p":[-0.5,-1.4],"x":[-0.5,1.3],"b":[2.0,0.0],"q":[2.0,-1.4],"y":[2.0,1.3],"h":[0.2,2.6],"k":[1.3,2.6],"z":[0.75,2.1]},"b":{"a~b":0,"x~h":0,"y~k":0,"a~x":2,"b~y":2,"h~z":1,"z~k":1},"lb":{"z":"O"},"hl":["a","b"]},
+   {"t":"CO2 が2分子","x":"シュウ酸 1 mol から CO2 が 2 mol、電子が 2 mol 出る。","hl":["p","a","x","q","b","y"]}]}],
+"ox2":[
+ {"name":"第二級アルコールの酸化","simple":1,"atoms":{"R":["CH3","R",0.0,0.0],"a":["C","C",1.5,0.0],"h1":["H","H",1.5,1.3],"R2":["CH3","R'",1.5,-1.3],"O":["O","O",3.0,0.0],"ho":["H","H",4.0,-0.8],"x":["[O]","[O]",4.4,1.7]},"bonds":{"R~a":1,"a~h1":1,"a~R2":1,"a~O":1,"O~ho":1},"steps":[
+   {"t":"–OH の H と、付け根の C の H","x":"付け根の C に H が1個ある。","hl":["ho","h1"]},
+   {"t":"H が2個外れてケトン","x":"C=O ができる。","mv":{"ho":[5.2,1.2],"h1":[4.0,2.6],"x":[4.7,1.9]},"b":{"a~h1":0,"O~ho":0,"a~O":2,"x~ho":1,"x~h1":1},"lb":{"x":"O"},"hl":["a","O"]},
+   {"t":"ここで止まる","x":"C=O の C に H がないので、これ以上は酸化されにくい。","hl":["a"]}]},
+ {"name":"第三級アルコール（進まない）","simple":1,"atoms":{"R":["CH3","R",0.0,0.0],"a":["C","C",1.5,0.0],"R3":["CH3","R''",1.5,1.3],"R2":["CH3","R'",1.5,-1.3],"O":["O","O",3.0,0.0],"ho":["H","H",4.0,-0.8],"x":["[O]","[O]",4.8,1.7]},"bonds":{"R~a":1,"a~R3":1,"a~R2":1,"a~O":1,"O~ho":1},"steps":[
+   {"t":"付け根の C を見る","x":"–OH の付け根の C に、H が1つもない。","hl":["a"]},
+   {"t":"H を外せない","x":"O–H の H はあっても、C 側に外す H がないので C=O をつくれない。","mv":{"x":[3.6,1.6]},"hl":["a","R","R2","R3"]},
+   {"t":"変化しない","x":"C–C 結合を切る必要があるので、この条件では進みにくい。","mv":{"x":[5.4,1.9]}}]}],
+"na":[
+ {"name":"ナトリウムとの反応","simple":1,"atoms":{"R":["R","R",0.0,0.0],"O":["O","O",1.4,0.0],"h":["H","H",2.6,0.0],"N":["Na","Na",3.8,-1.2],"R2":["R","R",0.0,2.4],"O2":["O","O",1.4,2.4],"k":["H","H",2.6,2.4],"N2":["Na","Na",3.8,3.6]},"bonds":{"R~O":1,"O~h":1,"R2~O2":1,"O2~k":1},"steps":[
+   {"t":"Na が O–H に近づく","x":"Na は電子を出しやすい。","hl":["h","k"]},
+   {"t":"H に電子を渡す","x":"O–H の H が外れ、O⁻ と Na⁺ が残る。","mv":{"h":[3.6,0.9],"k":[3.6,1.5],"N":[2.6,0.0],"N2":[2.6,2.4]},"b":{"O~h":0,"O2~k":0},"q":{"O":"−","O2":"−","N":"+","N2":"+"},"hl":["h","k"]},
+   {"t":"H2 が発生","x":"アルコール2分子から H2 が1分子できる。","mv":{"h":[4.4,1.2],"k":[5.4,1.2]},"b":{"h~k":1},"hl":["h","k"]}]}],
+"iodoform":[
+ {"name":"ヨードホルム反応","simple":1,"atoms":{"m":["C","C",0.0,0.0],"h1":["H","H",-1.1,0.0],"h2":["H","H",0.0,-1.2],"h3":["H","H",0.0,1.2],"c":["C","C",1.7,0.0],"O":["O","O",1.7,-1.4],"R":["R","R",3.2,0.0],"i1":["I","I",-1.0,-2.4],"i2":["I","I",0.4,-2.9],"i3":["I","I",-1.6,2.0],"n":["ONa","ONa",2.6,2.2]},"bonds":{"m~h1":1,"m~h2":1,"m~h3":1,"m~c":1,"c~O":2,"c~R":1},"steps":[
+   {"t":"C=O のとなりの CH3","x":"CH3–CH(OH)–R のときは、先に酸化されてこの形になる。","hl":["m","c","O"]},
+   {"t":"CH3 の H が3個とも I に","x":"塩基の中で、C=O のとなりの H は置きかわりやすい。","mv":{"i1":[-1.2,0.0],"i2":[0.0,-1.3],"i3":[0.0,1.3],"h1":[-3.0,-1.0],"h2":[-3.0,0.0],"h3":[-3.0,1.0]},"b":{"m~h1":0,"m~h2":0,"m~h3":0,"m~i1":1,"m~i2":1,"m~i3":1},"name":"途中：CI3–CO–R","hl":["i1","i2","i3"]},
+   {"t":"C–C が切れる","x":"CI3 が外れ、H を受けとって CHI3（黄色沈殿）になる。残りはカルボン酸の塩。","mv":{"m":[-1.0,0.6],"i1":[-2.2,0.6],"i2":[-1.0,-0.7],"i3":[-1.0,1.9],"h2":[0.0,0.6],"n":[1.7,1.4]},"b":{"m~c":0,"m~h2":1,"c~n":1},"hl":["m","i1","i2","i3"]}]}],
+"ester":[
+ {"name":"エステル化（酸触媒）","simple":0,"atoms":{"R":["CH3","R",0.0,0.0],"c":["C","C",1.5,0.0],"O":["O","O",1.5,-1.4],"x":["OH","OH",1.5,1.5],"P":["H⁺","H⁺",0.0,-2.4],"A":["O","O",4.0,0.0],"h":["H","H",4.0,1.2],"Q":["C2H5","R'",5.5,0.0]},"bonds":{"R~c":1,"c~O":2,"c~x":1,"A~h":1,"A~Q":1},"steps":[
+   {"t":"C=O の O に H⁺ が付く","x":"濃硫酸の H⁺ が付くと、C の＋が強まり、攻撃されやすくなる。","ar":["O>P"],"dev":1,"hl":["O"]},
+   {"t":"アルコールの O が C を攻撃","x":"アルコールの O の電子が C に結合し、C=O の電子は O に移る。","ar":["A>c","c~O>O"],"mv":{"P":[0.9,-1.9],"A":[3.5,0.0],"h":[3.5,1.2],"Q":[5.0,0.0]},"q":{"O":"+"},"lb":{"O":"OH","P":""},"dev":1,"hl":["A","c"]},
+   {"t":"四面体形の中間体","x":"C に4本の単結合。アルコールの H が H⁺ として、酸の –OH へ移る。","ar":["A~h>x"],"mv":{"A":[3.0,0.0],"h":[3.0,1.2],"Q":[4.5,0.0]},"b":{"c~A":1,"c~O":1},"q":{"O":"","A":"+"},"dev":1,"name":"中間体：四面体形","hl":["c","A"]},
+   {"t":"H2O が外れる","x":"外れるのは酸の –OH とアルコールの H。アルコールの O は残る。","ar":["c~x>x"],"mv":{"h":[2.4,2.1]},"b":{"A~h":0,"x~h":1},"q":{"A":"","x":"+"},"dev":1,"hl":["x","h"]},
+   {"t":"エステルの完成","x":"C=O が戻り、H⁺ も戻る（触媒）。エステルの –O– はアルコールの O。","mv":{"x":[3.0,3.0],"h":[4.0,3.0],"P":[0.0,-2.4]},"b":{"c~x":0,"c~O":2},"q":{"x":""},"lb":{"O":"O","P":"H⁺"},"hl":["A"]}]}],
+"hydrol":[
+ {"name":"加水分解（酸触媒）","simple":0,"atoms":{"R":["CH3","R",0.0,0.0],"c":["C","C",1.5,0.0],"O":["O","O",1.5,-1.4],"A":["O","O",3.0,0.0],"Q":["C2H5","R'",4.5,0.0],"P":["H⁺","H⁺",0.0,-2.4],"w":["OH","OH",1.5,2.9],"h":["H","H",2.6,2.9]},"bonds":{"R~c":1,"c~O":2,"c~A":1,"A~Q":1,"w~h":1},"steps":[
+   {"t":"C=O の O に H⁺ が付く","x":"エステル化の逆の道をたどる。","ar":["O>P"],"dev":1,"hl":["O"]},
+   {"t":"水の O が C を攻撃","x":"水の電子が C に結合する。","ar":["w>c","c~O>O"],"mv":{"P":[0.9,-1.9],"w":[1.5,2.2],"h":[2.6,2.2]},"q":{"O":"+"},"lb":{"O":"OH","P":""},"dev":1,"hl":["w","c"]},
+   {"t":"四面体形の中間体","x":"水の H が H⁺ として、–O–R' の O に移る。","ar":["w~h>A"],"mv":{"w":[1.5,1.4],"h":[2.6,1.4]},"b":{"c~w":1,"c~O":1},"q":{"O":"","w":"+"},"dev":1,"name":"中間体：四面体形","hl":["c"]},
+   {"t":"R'–OH が外れる","x":"C–O が切れ、アルコールになる。","ar":["c~A>A"],"mv":{"h":[3.0,1.2]},"b":{"w~h":0,"A~h":1},"q":{"w":"","A":"+"},"dev":1,"hl":["A","h"]},
+   {"t":"カルボン酸とアルコール","x":"水の –OH が酸に残り、水の H がアルコールへ。可逆なので平衡になる。","mv":{"A":[4.0,0.0],"h":[4.0,1.2],"Q":[5.5,0.0],"P":[0.0,-2.4]},"b":{"c~A":0,"c~O":2},"q":{"A":""},"lb":{"O":"O","P":"H⁺"},"hl":["w","h"]}]}],
+"sapon":[
+ {"name":"けん化（塩基）","simple":0,"atoms":{"R":["CH3","R",0.0,0.0],"c":["C","C",1.5,0.0],"O":["O","O",1.5,-1.4],"A":["O","O",3.0,0.0],"Q":["C2H5","R'",4.5,0.0],"w":["O","O",1.5,2.9],"h":["H","H",2.5,2.9],"N":["Na⁺","Na⁺",-0.3,2.9]},"bonds":{"R~c":1,"c~O":2,"c~A":1,"A~Q":1,"w~h":1},"steps":[
+   {"t":"OH⁻ が C を攻撃","x":"OH⁻ は電子が多く、＋を帯びた C=O の C にすぐ結合する。","ar":["w>c","c~O>O"],"q":{"w":"−"},"dev":1,"hl":["w","c"]},
+   {"t":"四面体形の中間体","x":"O に集まった電子が戻るとき、–O–R' が押し出される。","ar":["O>c~O","c~A>A"],"mv":{"w":[1.5,1.4],"h":[2.5,1.4]},"b":{"c~w":1,"c~O":1},"q":{"w":"","O":"−"},"dev":1,"name":"中間体：四面体形","hl":["c"]},
+   {"t":"R'–O⁻ が外れる","x":"できたカルボン酸は酸なので、すぐ R'–O⁻ に H⁺ を渡す。","ar":["A>h","w~h>w"],"mv":{"A":[3.8,0.0],"Q":[5.3,0.0]},"b":{"c~A":0,"c~O":2},"q":{"O":"","A":"−"},"dev":1,"hl":["A","h"]},
+   {"t":"塩になって戻らない","x":"–COO⁻ は攻撃されにくいので、逆反応は起こらない。","mv":{"h":[3.8,1.2],"N":[0.2,1.6]},"b":{"w~h":0,"A~h":1},"q":{"w":"−","A":""},"hl":["w"]}]}],
+"anhyd":[
+ {"name":"酸無水物の生成","simple":1,"atoms":{"c1":["C","C",0.0,0.0],"o1":["O","O",0.0,-1.4],"a":["O","O",1.4,0.0],"h1":["H","H",1.4,1.1],"c2":["C","C",5.0,0.0],"o2":["O","O",5.0,-1.4],"b":["O","O",3.6,0.0],"h2":["H","H",3.6,1.1],"R1":["R","R",-1.4,0.0],"R2":["R","R",6.4,0.0]},"bonds":{"c1~o1":2,"c1~a":1,"a~h1":1,"c2~o2":2,"c2~b":1,"b~h2":1,"R1~c1":1,"R2~c2":1},"steps":[
+   {"t":"2つの –COOH が向かい合う","x":"R どうしが同じ分子でつながっていれば、分子内の脱水になる。","hl":["a","h1","b","h2"]},
+   {"t":"一方の –OH ともう一方の H が外れる","x":"H2O がとれる。","mv":{"b":[3.6,2.4],"h2":[4.4,3.2],"h1":[2.8,3.2],"c2":[2.8,0.0],"o2":[2.8,-1.4],"R2":[4.2,0.0]},"b":{"a~h1":0,"c2~b":0,"b~h1":1},"hl":["b","h1","h2"]},
+   {"t":"–CO–O–CO– ができる","x":"2つの C=O が1つの O でつながる。","b":{"a~c2":1},"hl":["c1","a","c2"]}]}],
+"acetyl":[
+ {"name":"アセチル化","simple":1,"atoms":{"r":["Ar","R",0.0,0.0],"N":["NH","O",1.5,0.0],"h":["H","H",1.5,-1.2],"c":["C","C",4.0,0.0],"o":["O","O",4.0,-1.4],"m":["CH3","CH3",4.0,1.4],"L":["O","O",5.4,0.0],"c2":["C","C",6.8,0.0],"o2":["O","O",6.8,-1.4],"m2":["CH3","CH3",8.2,0.0]},"bonds":{"r~N":1,"N~h":1,"c~o":2,"c~m":1,"c~L":1,"L~c2":1,"c2~o2":2,"c2~m2":1},"steps":[
+   {"t":"–NH2（–OH）が無水酢酸に近づく","x":"N や O の電子が C=O の C に向かう。","hl":["N","c"]},
+   {"t":"アセチル基が移る","x":"C–O が切れ、–COCH3 が N（O）に付く。H は酢酸のほうへ。","mv":{"c":[3.0,0.0],"o":[3.0,-1.4],"m":[4.4,0.4],"L":[6.0,0.0],"c2":[7.4,0.0],"o2":[7.4,-1.4],"m2":[8.8,0.0],"h":[6.0,1.2]},"b":{"c~L":0,"N~c":1,"N~h":0,"L~h":1},"hl":["N","c","h"]},
+   {"t":"酢酸が外れる","x":"できたのは、アミドまたはエステルと、酢酸1分子。","mv":{"L":[6.6,0.0],"c2":[8.0,0.0],"o2":[8.0,-1.4],"m2":[9.4,0.0],"h":[6.6,1.2]},"hl":["N","c"]}]}],
+"arSub":[
+ {"name":"置換反応のしくみ（ニトロ化）","simple":0,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"H":["H","H",1.95,-1.15],"E":["NO2","X",3.2,-2.2]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~H":1},"steps":[
+   {"t":"＋をもつ粒子が近づく","x":"濃硫酸の働きでできた NO2⁺ に、環の電子が引きつけられる。","ar":["c1~c2>E"],"q":{"E":"+"},"dev":1,"hl":["c2","E"]},
+   {"t":"付加中間体","x":"環に X が付き、＋が環に残る。環の電子の広がりが途切れ、安定さが失われている。","ar":["c2~H>c1~c2"],"mv":{"E":[1.9,-1.9],"H":[2.2,-0.3]},"b":{"c1~c2":1,"c2~E":1},"q":{"E":"","c1":"+"},"dev":1,"name":"中間体：ベンゼン環の付加中間体","hl":["c1","c2"]},
+   {"t":"H⁺ が外れて環が戻る","x":"ここで付加してしまうより、H⁺ を出してベンゼン環の安定さを取り戻すほうが有利。だから「置換」になる。","mv":{"H":[3.6,0.2],"E":[2.0,-1.15]},"b":{"c1~c2":2,"c2~H":0},"q":{"c1":""},"lb":{"H":"H⁺"},"dev":1,"hl":["c1","c2","c3","c4","c5","c6"]}]},
+ {"name":"配向性（o・p と m のちがい）","simple":0,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"D":["OH","OH",0.0,-2.4],"E":["X","X",0.0,2.4],"H":["H","H",0.9,2.1],"d1":["","",5.0,-1.15],"d2":["","",6.0,-0.58],"d3":["","",6.0,0.57],"d4":["","",5.0,1.15],"d5":["","",4.0,0.58],"d6":["","",4.0,-0.58],"W":["NO2","NO2",5.0,-2.4],"F":["X","X",5.0,2.4],"G":["H","H",5.9,2.1]},"bonds":{"c1~D":1,"c1~c2":1,"c2~c3":2,"c3~c4":1,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c4~E":1,"c4~H":1,"d1~W":1,"d1~d2":1,"d2~d3":2,"d3~d4":1,"d4~d5":1,"d5~d6":2,"d6~d1":1,"d4~F":1,"d4~G":1},"steps":[
+   {"t":"p位に X が付いた中間体","x":"左は –OH、右は –NO2 の付いた環。どちらも、＋が置換基の付け根の C に来ることがある。","q":{"c1":"+","d1":"+"},"dev":1,"name":"中間体の比較","hl":["c1","d1"]},
+   {"t":"–OH は電子を送って助ける","x":"O の電子が＋の C へ流れこみ、安定になる。o位に付いたときも同じ。だから o・p位。–NH2・–CH3 も電子を送る。","ar":["D>c1"],"b":{"c1~D":2},"q":{"c1":"","D":"+"},"dev":1,"hl":["D","c1"]},
+   {"t":"–NO2 は電子を引いて不安定にする","x":"＋の C のとなりに、電子を引く –NO2 がある形は不利。m位なら＋が付け根に来ないので、m位に入りやすい。–COOH・–SO3H も同じ。","ar":["d1~W>W"],"dev":1,"hl":["d1","W"],"fade":["c1","c2","c3","c4","c5","c6","D","E","H"]}]}],
+"arAdd":[
+ {"name":"ベンゼン環への水素の付加","simple":1,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"a":["H2","H2",-2.6,-1.4],"b":["H2","H2",2.6,-1.4],"c":["H2","H2",0.0,2.6]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1},"steps":[
+   {"t":"H2 が3分子必要","x":"触媒と、加圧・加熱が必要。塩素なら光を当てる。","hl":["a","b","c"]},
+   {"t":"環の電子がすべて使われる","x":"6個の C のすべてに H（または Cl）が1個ずつ付く。","mv":{"a":[-1.4,-1.4],"b":[1.4,-1.4],"c":[0.0,1.8]},"b":{"c1~c2":1,"c3~c4":1,"c5~c6":1},"hl":["c1","c2","c3","c4","c5","c6"]},
+   {"t":"シクロヘキサンになる","x":"途中のシクロヘキセンなどは、ベンゼンより水素が付加しやすいので、最後まで進みやすい。","mv":{"a":[0.0,0.0],"b":[0.0,0.0],"c":[0.0,0.0]},"lb":{"a":"","b":"","c":"C6H12"}}]}],
+"cumene":[
+ {"name":"クメン法（簡略版）","simple":1,"atoms":{"c1":["","",0.0,0.35],"c2":["","",1.0,0.92],"c3":["","",1.0,2.07],"c4":["","",0.0,2.65],"c5":["","",-1.0,2.08],"c6":["","",-1.0,0.92],"k":["C","C",0.0,-1.1],"h":["H","H",0.0,-2.3],"m1":["CH3","CH3",-1.5,-1.1],"m2":["CH3","CH3",1.5,-1.1],"o1":["O","O",3.2,-2.6],"o2":["O","O",4.4,-2.6]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c1~k":1,"k~h":1,"k~m1":1,"k~m2":1,"o1~o2":2},"steps":[
+   {"t":"クメンの C–H","x":"1段目（ベンゼンの H をプロペンで置換）でできたクメン。環に付いた C の H が反応する。","hl":["k","h"]},
+   {"t":"O2 が入る","x":"C–H の間に O–O が入り、クメンヒドロペルオキシドになる。","mv":{"o1":[0.0,-2.4],"o2":[1.3,-2.4],"h":[2.4,-2.4]},"b":{"k~h":0,"k~o1":1,"o1~o2":1,"o2~h":1},"name":"途中の生成物：クメンヒドロペルオキシド","hl":["o1","o2"]},
+   {"t":"希硫酸で分解","x":"O–O が切れ、環が C から O へ移る。もう1つの O は水として外れ、あとで C に付く。","mv":{"o1":[0.0,-0.9],"k":[0.2,-2.3],"m1":[-1.2,-2.9],"m2":[1.4,-3.0],"o2":[3.0,-1.6],"h":[4.0,-1.6]},"b":{"c1~k":0,"c1~o1":1,"o1~o2":0},"dev":1,"hl":["o1","c1"]},
+   {"t":"フェノールとアセトン","x":"環–O が切れずに残ってフェノール、残りの C3 がアセトンになる。","mv":{"o2":[3.0,-3.4],"k":[3.0,-2.0],"m1":[1.8,-1.4],"m2":[4.2,-1.4],"h":[1.0,-1.4],"o1":[0.0,-0.9]},"b":{"k~o1":0,"k~o2":2,"o2~h":0,"o1~h":1},"hl":["o1","h","k","o2"]}]},
+ {"name":"1段目：ベンゼンのアルキル化","simple":0,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"H":["H","H",1.95,-1.15],"E":["CH(CH3)2","CH(CH3)2",3.6,-2.4]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~H":1},"steps":[
+   {"t":"プロペンに H⁺ が付いた形","x":"プロペンが酸の H⁺ を受けとると、＋が中央の C にあるカルボカチオンになる（マルコフニコフ則と同じ考え方）。","ar":["c1~c2>E"],"q":{"E":"+"},"dev":1,"name":"中間体：カルボカチオン（第二級）","hl":["E","c2"]},
+   {"t":"環に結合する","x":"ニトロ化などと同じ、付加中間体ができる。","ar":["c2~H>c1~c2"],"mv":{"E":[2.4,-2.0],"H":[2.2,-0.3]},"b":{"c1~c2":1,"c2~E":1},"q":{"E":"","c1":"+"},"dev":1,"name":"中間体：ベンゼン環の付加中間体","hl":["c1","c2"]},
+   {"t":"H⁺ が外れてクメン","x":"環の安定さが戻る。ベンゼンの H が –CH(CH3)2 に置きかわった。","mv":{"H":[3.6,0.4],"E":[2.6,-1.2]},"b":{"c1~c2":2,"c2~H":0},"q":{"c1":""},"lb":{"H":"H⁺"},"dev":1,"hl":["E"]}]}],
+"toPhenol":[
+ {"name":"置きかえによる合成（簡略版）","simple":1,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"S":["SO3Na","SO3Na",2.2,-1.1],"O":["ONa","ONa",4.4,1.2]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~S":1},"steps":[
+   {"t":"ナトリウム塩と NaOH","x":"ベンゼンスルホン酸は、先に NaOH で中和されて塩になる。クロロベンゼンなら S の所が –Cl。","hl":["S","O"]},
+   {"t":"–SO3Na と –ONa が入れかわる","x":"約300℃で融解する。外れるのは Na2SO3（クロロベンゼンなら NaCl）。","mv":{"S":[3.6,-2.4],"O":[2.0,-1.1]},"b":{"c2~S":0,"c2~O":1},"hl":["O"]},
+   {"t":"酸を加えるとフェノール","x":"CO2 や塩酸を加えると、–ONa が –OH になる。","mv":{"S":[5.0,-2.8]},"lb":{"O":"OH"},"hl":["O"],"fade":["S"]}]}],
+"sideOx":[
+ {"name":"側鎖の酸化（簡略版）","simple":1,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"k":["C","C",2.4,-1.1],"h1":["H","H",2.4,-2.3],"h2":["H","H",2.4,0.1],"R":["H","R",3.8,-1.1],"o1":["[O]","[O]",5.2,-2.6],"o2":["[O]","[O]",5.4,0.6]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~k":1,"k~h1":1,"k~h2":1,"k~R":1},"steps":[
+   {"t":"環に付いた C の H","x":"環のとなりの C–H は切れやすい。","hl":["k","h1","h2"]},
+   {"t":"H や R が外れ、O が付く","x":"H は H2O に、R（あれば）は CO2 などになって失われる。","mv":{"h1":[5.0,-2.8],"h2":[5.0,0.4],"R":[5.4,-1.1],"o1":[2.4,-2.4],"o2":[3.7,-0.5]},"b":{"k~h1":0,"k~h2":0,"k~R":0,"k~o1":2,"k~o2":1},"lb":{"o1":"O","o2":"OK"},"hl":["k","o1","o2"],"fade":["h1","h2","R"]},
+   {"t":"酸を加えて –COOH","x":"塩に酸を加えると、カルボン酸が遊離する。環は残る。","lb":{"o2":"OH"},"hl":["k","o1","o2"],"fade":["h1","h2","R"]}]}],
+"kolbe":[
+ {"name":"フェノキシドと CO2","simple":0,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"O":["O","O",2.2,-1.1],"H":["H","H",1.9,1.1],"C":["C","C",3.6,2.6],"p":["O","O",2.6,3.4],"q":["O","O",4.8,2.2]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~O":1,"c3~H":1,"C~p":2,"C~q":2},"steps":[
+   {"t":"o位が CO2 を攻撃","x":"O⁻ の電子が環に流れこみ、o位の C が CO2 の C に結合する。","ar":["O>c2~O","c2~c3>C","C~q>q"],"b":{"c1~c2":1,"c2~c3":2,"c3~c4":1,"c4~c5":2,"c5~c6":1,"c6~c1":2},"q":{"O":"−"},"dev":1,"hl":["O","C","c3"]},
+   {"t":"付加中間体","x":"環の安定さが一時的に失われている。o位の H が外れれば元に戻る。","ar":["c3~H>c2~c3"],"mv":{"C":[2.4,1.5],"p":[2.2,2.8],"q":[3.6,1.1],"H":[0.8,1.9]},"b":{"c2~O":2,"c2~c3":1,"c3~C":1,"C~q":1},"q":{"O":"","q":"−"},"dev":1,"name":"中間体：C=O をもつ形","hl":["c3","C"]},
+   {"t":"H が O に移り、環が戻る","x":"サリチル酸ナトリウムになる。酸を加えると、–COONa が –COOH になる。","mv":{"H":[3.2,-1.6]},"b":{"c2~O":1,"c2~c3":2,"c3~H":0,"O~H":1},"hl":["O","H","C","p","q"]}]}],
+"redNO2":[
+ {"name":"ニトロ基の還元（簡略版）","simple":1,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"N":["N","N",2.2,-1.1],"o1":["O","O",3.0,-2.3],"o2":["O","O",3.5,-0.6],"a":["H","H",5.6,-2.8],"b":["H","H",5.6,-2.0],"c":["H","H",5.6,-1.2],"d":["Sn","Sn",5.6,0.6]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~N":1,"N~o1":2,"N~o2":1},"steps":[
+   {"t":"スズが電子を出す","x":"Sn が Sn⁴⁺ になるときの電子と、塩酸の H⁺ が使われる。","q":{"a":"+","b":"+","c":"+"},"hl":["N","o1","o2"]},
+   {"t":"O が外れて H が付く","x":"O は2個とも H2O になって外れる。","mv":{"o1":[5.0,-3.4],"o2":[5.0,1.8],"a":[2.2,-2.3],"b":[3.4,-1.1],"c":[2.2,0.1],"d":[6.4,0.6]},"b":{"N~o1":0,"N~o2":0,"N~a":1,"N~b":1,"N~c":1},"q":{"a":"","b":"","c":"","N":"+"},"lb":{"o1":"H2O","o2":"H2O","d":"Sn⁴⁺"},"hl":["N","a","b","c"]},
+   {"t":"NaOH でアニリンが遊離","x":"塩酸の中では –NH3⁺。塩基を加えると H⁺ が1個外れて –NH2 になる。","mv":{"c":[4.4,1.2]},"b":{"N~c":0},"q":{"N":""},"lb":{"c":"H⁺"},"hl":["N","a","b"],"fade":["o1","o2","d"]}]}],
+"acidbase":[
+ {"name":"H⁺ の受けわたし（弱酸の遊離）","simple":1,"atoms":{"A":["弱酸","弱酸",0.0,0.0],"N":["Na⁺","Na⁺",0.6,1.2],"H":["H","H",3.4,0.0],"X":["強酸","強酸",4.8,0.0]},"bonds":{"H~X":1},"steps":[
+   {"t":"弱酸の塩に、強い酸を加える","x":"例：C6H5–O⁻Na⁺ に CO2 と H2O、R–COO⁻Na⁺ に塩酸。","q":{"A":"−"},"hl":["A"]},
+   {"t":"H⁺ が弱酸の側へ移る","x":"強い酸ほど H⁺ を手放しやすい。弱い酸ほど H⁺ を離さない。","mv":{"H":[1.6,0.0]},"b":{"H~X":0,"A~H":1},"q":{"A":"","X":"−"},"hl":["H"]},
+   {"t":"弱酸が遊離する","x":"塩ではなくなるので水に溶けにくくなり、エーテル層に移ったり、沈殿したりする。","mv":{"N":[4.8,1.2],"X":[4.8,0.0]},"hl":["A","H"]}]},
+ {"name":"弱塩基の遊離（アニリン塩酸塩 ＋ NaOH）","simple":1,"atoms":{"r":["C6H5","Ar",0.0,0.0],"N":["NH2","NH2",1.5,0.0],"H":["H","H",2.8,0.0],"L":["Cl⁻","Cl⁻",1.5,1.4],"O":["OH","OH",4.6,0.0],"M":["Na⁺","Na⁺",4.6,1.4]},"bonds":{"r~N":1,"N~H":1},"steps":[
+   {"t":"OH⁻ が近づく","x":"OH⁻ は H⁺ を受けとる力が、アニリンより強い。","ar":["O>H","N~H>N"],"q":{"N":"+","O":"−"},"dev":1,"hl":["H"]},
+   {"t":"H⁺ が OH⁻ へ移る","x":"N から H⁺ が外れて水ができ、アニリンが塩でなくなる。","mv":{"H":[3.6,0.0],"L":[3.6,1.4]},"b":{"N~H":0,"H~O":1},"q":{"N":"","O":""},"hl":["N"]},
+   {"t":"アニリンが遊離する","x":"水に溶けにくいので、油状になって分かれる。エーテルで取り出せる。","hl":["r","N"]}]},
+ {"name":"塩基が塩になる（アニリン ＋ 塩酸）","simple":1,"atoms":{"r":["C6H5","Ar",0.0,0.0],"N":["NH2","NH2",1.5,0.0],"H":["H","H",3.4,0.0],"X":["Cl","Cl",4.8,0.0]},"bonds":{"r~N":1,"H~X":1},"steps":[
+   {"t":"N の電子が H⁺ を受けとる","x":"N には、結合に使われていない電子の組がある。","ar":["N>H","H~X>X"],"dev":1,"hl":["N"]},
+   {"t":"アニリン塩酸塩","x":"イオンになったので水に溶ける。","mv":{"H":[2.7,0.0]},"b":{"H~X":0,"N~H":1},"q":{"N":"+","X":"−"},"hl":["N","H"]}]},
+ {"name":"酸が塩になる（酸 ＋ 塩基）","simple":1,"atoms":{"A":["酸","酸",0.0,0.0],"H":["H","H",1.4,0.0],"B":["塩基","塩基",3.6,0.0],"N":["Na⁺","Na⁺",3.6,1.4]},"bonds":{"A~H":1},"steps":[
+   {"t":"酸に塩基を加える","x":"例：フェノールに NaOH、安息香酸に NaHCO3。","q":{"B":"−"},"hl":["H"]},
+   {"t":"H⁺ が塩基へ移る","x":"NaOH なら H2O ができる。NaHCO3 なら H2CO3 ができ、すぐ H2O と CO2 に分かれる。","mv":{"H":[2.4,0.0]},"b":{"A~H":0,"B~H":1},"q":{"A":"−","B":""},"hl":["H"]},
+   {"t":"水に溶ける塩になる","x":"R–COO⁻Na⁺ や C6H5–O⁻Na⁺ はイオンなので、水層に移る。","mv":{"N":[0.6,1.2]},"hl":["A"]}]}],
+"diazo":[
+ {"name":"ジアゾ化（簡略版）","simple":1,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"N":["N","N",2.2,-1.1],"a":["H","H",2.2,-2.3],"b":["H","H",3.0,-0.2],"M":["N","N",5.0,-1.1],"o":["O","O",6.3,-1.1],"p":["OH","OH",5.0,0.2],"q":["H⁺","H⁺",6.6,0.6]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~N":1,"N~a":1,"N~b":1,"M~o":2,"M~p":1},"steps":[
+   {"t":"アニリンと亜硝酸","x":"NaNO2 と塩酸から亜硝酸 HNO2 ができる。5℃以下に冷やしておく。","hl":["N","M"]},
+   {"t":"N と N がつながる","x":"–NH2 の H 2個と、亜硝酸の O 2個が H2O として外れる。","mv":{"M":[3.9,-1.1],"o":[5.4,-2.8],"a":[4.4,-2.8],"b":[5.4,0.8],"p":[4.6,0.8],"q":[6.2,0.8]},"b":{"N~a":0,"N~b":0,"M~o":0,"M~p":0,"N~M":3},"q":{"N":"+"},"lb":{"a":"","o":"H2O","b":"H2O","p":"","q":""},"hl":["N","M"]},
+   {"t":"ジアゾニウムイオン","x":"Cl⁻ と塩をつくっている。温めると N2 が外れてしまう。","name":"生成物：塩化ベンゼンジアゾニウム","hl":["N","M"],"fade":["o","b"]}]}],
+"coupling":[
+ {"name":"カップリング","simple":0,"atoms":{"d1":["","",0.0,-1.15],"d2":["","",1.0,-0.58],"d3":["","",1.0,0.57],"d4":["","",0.0,1.15],"d5":["","",-1.0,0.58],"d6":["","",-1.0,-0.58],"N":["N","N",2.2,-1.1],"M":["N","N",3.7,-1.1],"c1":["","",7.0,-1.15],"c2":["","",8.0,-0.58],"c3":["","",8.0,0.57],"c4":["","",7.0,1.15],"c5":["","",6.0,0.58],"c6":["","",6.0,-0.58],"O":["O","O",9.2,1.1],"H":["H","H",5.6,-1.7]},"bonds":{"d1~d2":2,"d2~d3":1,"d3~d4":2,"d4~d5":1,"d5~d6":2,"d6~d1":1,"d2~N":1,"N~M":3,"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c3~O":1,"c6~H":1},"steps":[
+   {"t":"p位の電子が –N2⁺ へ","x":"O⁻ の電子が環に流れこみ、p位の C が端の N と結びつく（–N2⁺ が p位を攻撃する、と見てもよい）。","ar":["O>c3~O","c5~c6>M","N~M>N"],"q":{"N":"+","O":"−"},"dev":1,"hl":["M","c6"]},
+   {"t":"付加中間体","x":"C–N ができた。p位の C に H が残っていて、環の安定さが失われている。","ar":["c6~H>c5~c6"],"mv":{"c1":[6.2,-1.15],"c2":[7.2,-0.58],"c3":[7.2,0.57],"c4":[6.2,1.15],"c5":[5.2,0.58],"c6":[5.2,-0.58],"O":[8.4,1.1],"H":[5.0,0.6]},"b":{"N~M":2,"M~c6":1,"c5~c6":1,"c4~c5":2,"c3~c4":1,"c3~O":2,"c1~c2":2},"q":{"N":"","O":""},"dev":1,"name":"中間体：付加中間体","hl":["c6"]},
+   {"t":"H⁺ が外れてアゾ基が完成","x":"環が戻り、–N=N– で2つの環がつながる。酸性にすると –OH になる。長くつながった二重結合が、色のもと。","mv":{"H":[4.4,1.8]},"b":{"c6~H":0,"c5~c6":2,"c4~c5":1,"c3~c4":2,"c3~O":1},"q":{"O":"−"},"lb":{"H":"H⁺"},"hl":["N","M"]}]}],
+"diazoDec":[
+ {"name":"加温による分解（簡略版）","simple":1,"atoms":{"c1":["","",0.0,-1.15],"c2":["","",1.0,-0.58],"c3":["","",1.0,0.57],"c4":["","",0.0,1.15],"c5":["","",-1.0,0.58],"c6":["","",-1.0,-0.58],"N":["N","N",2.2,-1.1],"M":["N","N",3.7,-1.1],"w":["OH","OH",4.0,1.4],"h":["H","H",5.1,1.4]},"bonds":{"c1~c2":2,"c2~c3":1,"c3~c4":2,"c4~c5":1,"c5~c6":2,"c6~c1":1,"c2~N":1,"N~M":3,"w~h":1},"steps":[
+   {"t":"–N2⁺ は外れやすい","x":"外れると、とても安定な N2 になるため。","q":{"N":"+"},"hl":["N","M"]},
+   {"t":"N2 が出ていく","x":"環の C に水の O が付く。","mv":{"N":[3.4,-2.6],"M":[4.9,-2.6],"w":[2.1,-1.1],"h":[4.0,0.6]},"b":{"c2~N":0,"c2~w":1,"w~h":0},"q":{"N":""},"lb":{"h":"H⁺"},"hl":["w"]},
+   {"t":"フェノールと窒素","x":"温めると気体が出てフェノールになる。だから 5℃以下で扱う。","mv":{"N":[3.8,-3.0],"M":[5.3,-3.0]},"hl":["w","N","M"]}]}],
+"radCl":[
+ {"name":"塩素による置換（簡略版）","simple":1,"atoms":{"c":["CH3","R",0.0,0.0],"H":["H","H",1.5,0.0],"x":["Cl","Cl",3.4,0.0],"y":["Cl","Cl",4.8,0.0]},"bonds":{"c~H":1,"x~y":1},"steps":[
+   {"t":"光で Cl–Cl が切れる","x":"紫外線を当てると Cl が1個ずつに分かれる。","hl":["x","y"]},
+   {"t":"H が引き抜かれる","x":"Cl が H をうばい、HCl になる。","mv":{"x":[2.8,0.0],"y":[4.8,-1.4],"c":[-0.6,0.0]},"b":{"x~y":0,"c~H":0,"H~x":1},"hl":["H","x"]},
+   {"t":"もう1つの Cl が付く","x":"C に Cl が付く。H が残っていれば、くり返し置換される。","mv":{"y":[0.9,-1.2],"H":[3.0,0.6],"x":[4.3,0.6],"c":[-0.4,-1.2]},"b":{"c~y":1},"hl":["c","y"]}]}]
+}
+</script>
+<script type="application/json" id="data-detection">
+[
+{"id":"br","name":"臭素水を加える","result":"赤褐色が消える","means":"C=C または C≡C がある","site":["C=C   C#C"],"before":"#b5512a","after":"#f4f0e6","ppt":"","gas":0,"rule":"addBr2","pos":["ethylene","acetylene","vinylacetate","vinylchloride","propene","isobutene","maleic","fumaric","phenol","aniline"],"note":"付加反応で Br2 が使われるため。フェノールやアニリンも色を消すが、こちらは置換反応で、白色沈殿ができるので区別できる。ベンゼンやトルエンは、触媒がなければ脱色しない。"},
+{"id":"na","name":"金属ナトリウムを加える","result":"H2 が発生する","means":"–OH（アルコール・フェノール類）または –COOH がある","site":["R-OH   R-COOH"],"before":"#eef3f6","after":"#e6eef4","ppt":"","gas":1,"rule":"na","pos":["methanol","ethanol","propanol1","propanol2","tbuoh","glycerol","lactic","formicacid","aceticacid","oxalic","propionic","maleic","fumaric","phenol","cresol","picric","tbp","benzoic","phthalic","terephthalic","salicylic","aspirin","mesalicylate"],"note":"O に付いた H が H2 になる。エーテル・エステル・ケトンは反応しない。同じ分子式のアルコールとエーテルを区別できる。"},
+{"id":"ag","name":"銀鏡反応・フェーリング液の還元","result":"銀が析出する／赤色沈殿（Cu2O）ができる","means":"–CHO がある（還元性）","site":["  O","  :","R-C-H"],"before":"#e9eef2","after":"#c9d0d6","ppt":"#b8bfc6","gas":0,"rule":"ox1","pos":["formaldehyde","acetaldehyde","propanal","formicacid"],"note":"–CHO が –COOH（の塩）に酸化される。ギ酸 H–CO–OH も –CHO の構造をもつので反応する。ケトンは反応しない。"},
+{"id":"iodo","name":"ヨードホルム反応（I2 と NaOH で加温）","result":"黄色沈殿（CHI3）ができる","means":"CH3–CO–R または CH3–CH(OH)–R がある（R は H か炭化水素基）","site":["    O         OH","    :         |","CH3-C-R   CH3-CH-R"],"before":"#a86a35","after":"#f6efcf","ppt":"#e8c51c","gas":0,"rule":"iodoform","pos":["ethanol","acetaldehyde","propanol2","acetone"],"note":"酢酸や酢酸エチルは CH3–CO– をもつが、となりが O なので反応しない。メタノールも反応しない。"},
+{"id":"hco3","name":"NaHCO3 水溶液を加える","result":"CO2 が発生する","means":"–COOH がある（炭酸より強い酸）","site":["  O","  :","R-C-OH"],"before":"#edf3f6","after":"#e4eef3","ppt":"","gas":1,"rule":"acidbase","pos":["formicacid","aceticacid","propionic","lactic","oxalic","maleic","fumaric","benzoic","phthalic","terephthalic","salicylic","aspirin","sulfonic","picric"],"note":"フェノールは炭酸より弱い酸なので CO2 を出さない。スルホン酸や、例外的に強い酸であるピクリン酸も CO2 を出す。"},
+{"id":"fe","name":"塩化鉄(III) 水溶液を加える","result":"青紫～赤紫色になる","means":"フェノール性 –OH（ベンゼン環に直接付いた –OH）がある","site":["Ar-OH"],"before":"#e9c96a","after":"#7a3f98","ppt":"","gas":0,"rule":"acetyl","pos":["phenol","cresol","salicylic","mesalicylate"],"note":"アルコールの –OH は呈色しない。アセチルサリチル酸は –OH がアセチル化されているので呈色しない。サリチル酸からの反応の完了を確かめるのに使う。"},
+{"id":"ca","name":"さらし粉水溶液を加える","result":"赤紫色になる","means":"アニリンである","site":["","      --NH2","   @","",""],"before":"#eef3f0","after":"#a8397f","ppt":"","gas":0,"rule":"redNO2","pos":["aniline"],"note":"さらし粉の酸化作用による。アニリン塩酸塩は、先に NaOH で遊離させてから確かめる。"},
+{"id":"cut","name":"KMnO4 による酸化開裂・オゾン分解","result":"C=C が切れて、2つの分子に分かれる","means":"C=C の位置が分かる","site":[" R     H","  `   /","   C=C","  /   `","R'     R\""],"before":"#7b2f8f","after":"#efeae0","ppt":"","gas":0,"rule":"","dev":1,"pos":["ethylene","propene","isobutene","maleic","fumaric"],"note":"切れた C には、どちらにも O が付く。オゾン分解：R2C= はケトン、RCH= はアルデヒド、CH2= はホルムアルデヒドになる。KMnO4（硫酸酸性・加熱）：R2C= はケトン、RCH= はカルボン酸、CH2= は CO2 になる。生成物の C=O どうしを向かい合わせてつなぐと、もとのアルケンが分かる。"}
+]
+</script>
+<script type="application/json" id="data-separation">
+{"comps":[["an","アニリン","#3a4fa8"],["ba","安息香酸","#cf4436"],["ph","フェノール","#b8487a"],["nb","ニトロベンゼン","#7a6a1e"]],"methods":[{"name":"方法A：塩酸 → NaHCO3 → NaOH","steps":[{"t":"混合物をエーテルに溶かす","x":"4つとも水に溶けにくく、エーテルに溶ける。塩にすると水に溶けるようになる、という違いを使って分ける。","at":{"an":"e","ba":"e","ph":"e","nb":"e"}},{"t":"① 希塩酸を加えて振る","x":"塩基のアニリンだけが塩になり、水層に移る。","eq":"C6H5NH2 + HCl → C6H5NH3Cl","add":"希塩酸","at":{"an":"w"},"lb":{"an":"アニリン塩酸塩"}},{"t":"下の水層を取り出す","x":"水層はエーテル層より重いので、下のコックから出す。","at":{"an":"b1"}},{"t":"② NaHCO3 水溶液を加えて振る","x":"炭酸より強いカルボン酸だけが塩になる。フェノールは炭酸より弱いので反応しない。","eq":"C6H5COOH + NaHCO3 → C6H5COONa + H2O + CO2","add":"NaHCO3","at":{"ba":"w"},"lb":{"ba":"安息香酸ナトリウム"}},{"t":"下の水層を取り出す","x":"安息香酸ナトリウムの水溶液が分けられた。","at":{"ba":"b2"}},{"t":"③ NaOH 水溶液を加えて振る","x":"弱い酸のフェノールも、強塩基とは塩をつくって水層に移る。","eq":"C6H5OH + NaOH → C6H5ONa + H2O","add":"NaOH","at":{"ph":"w"},"lb":{"ph":"ナトリウムフェノキシド"}},{"t":"下の水層を取り出す","x":"エーテル層には、酸でも塩基でもないニトロベンゼンが残る。エーテルを蒸発させて取り出す。","at":{"ph":"b3"}},{"t":"④ それぞれを遊離させる","x":"上の水層には強塩基の NaOH、中央には強酸の塩酸、下には CO2（または塩酸）を加える。弱塩基・弱酸が元の形に戻る。","eq":"C6H5ONa + CO2 + H2O → C6H5OH + NaHCO3","at":{},"lb":{"an":"アニリン","ba":"安息香酸","ph":"フェノール"},"free":1}]},{"name":"方法B：塩酸 → NaOH → CO2","steps":[{"t":"混合物をエーテルに溶かす","x":"同じ混合物を、別の順番で分ける。","at":{"an":"e","ba":"e","ph":"e","nb":"e"}},{"t":"① 希塩酸を加えて振る","x":"アニリンだけが塩になり、水層に移る。","eq":"C6H5NH2 + HCl → C6H5NH3Cl","add":"希塩酸","at":{"an":"w"},"lb":{"an":"アニリン塩酸塩"}},{"t":"下の水層を取り出す","x":"","at":{"an":"b1"}},{"t":"② NaOH 水溶液を加えて振る","x":"強塩基なので、安息香酸もフェノールも両方とも塩になって水層に移る。","eq":"C6H5COOH → C6H5COONa　C6H5OH → C6H5ONa","add":"NaOH","at":{"ba":"w","ph":"w"},"lb":{"ba":"安息香酸ナトリウム","ph":"ナトリウムフェノキシド"}},{"t":"下の水層を取り出す","x":"エーテル層にはニトロベンゼンだけが残る。","at":{"ba":"b2","ph":"b2"}},{"t":"③ 取り出した水層に CO2 を通じ、エーテルで抽出","x":"炭酸より弱いフェノールだけが遊離し、新しいエーテル層に移る。安息香酸は炭酸より強いので、塩のまま水層に残る。","eq":"C6H5ONa + CO2 + H2O → C6H5OH + NaHCO3","at":{"ph":"b3"},"lb":{"ph":"フェノール"}},{"t":"④ 残りを遊離させる","x":"アニリン塩酸塩には NaOH、安息香酸ナトリウムには塩酸を加える。","at":{},"lb":{"an":"アニリン","ba":"安息香酸"},"free":1}]}],"acids":[["塩酸・硫酸","塩化物・硫酸塩","HCl"],["カルボン酸","カルボン酸の塩","R–COOH"],["炭酸","炭酸水素塩","CO2 + H2O"],["フェノール類","フェノキシド","C6H5–OH"]]}
+</script>
+<script type="application/json" id="data-quiz">
+{
+"ali":[{"q":"分子式 C4H10O の構造異性体は、アルコールとエーテルを合わせて何種類あるか。（鏡像異性体は数えない）","a":"7種類（アルコール4・エーテル3）","steps":["C4H10O は CnH(2n+2)O の形なので、環も二重結合もない。O は –OH か C–O–C。","アルコール：C4 の骨格は直鎖と枝分かれの2種類。直鎖では –OH の位置が2通り → 1-ブタノール、2-ブタノール。","枝分かれでも2通り → 2-メチル-1-プロパノール、2-メチル-2-プロパノール。合計4種類。","エーテル：O の両側の C の数は 1＋3 か 2＋2。C3 は2種類あるので、メチルプロピルエーテル、イソプロピルメチルエーテル、ジエチルエーテルの3種類。","4＋3＝7。なお 2-ブタノールには鏡像異性体があるので、立体異性体も区別すれば8種類になる。"],"prods":[]},{"q":"分子式 C4H10O の化合物 A は、ナトリウムと反応して H2 を出す。A を酸化すると、銀鏡反応を示さない中性の化合物 B になる。A はヨードホルム反応を示す。A の構造は？","a":"2-ブタノール","steps":["Na と反応して H2 → –OH がある。エーテル3種類が消え、アルコール4種類が残る。","酸化生成物が銀鏡反応を示さず中性 → B はケトン。A は第二級アルコール。","ヨードホルム反応を示す → CH3–CH(OH)–R の形。C4 では R = C2H5。ここでも矛盾しない。"],"prods":[{"n":"A：2-ブタノール","s":["        OH","        |","CH3-CH2-CH-CH3"],"main":true,"note":""}]},{"q":"分子式 C4H8O2 のエステル C を加水分解すると、銀鏡反応を示す酸 D と、ヨードホルム反応を示すアルコール E ができた。C の構造は？","a":"ギ酸イソプロピル","steps":["エステルを加水分解した酸が銀鏡反応を示す → D はギ酸（C1）。","C の C は4個なので、E の C は 4−1＝3個。候補は 1-プロパノールと 2-プロパノール。","E がヨードホルム反応を示す → CH3–CH(OH)– をもつ 2-プロパノール。","ギ酸と 2-プロパノールをつなぐ。"],"prods":[{"n":"C：ギ酸イソプロピル","s":["  O","  :","H-C-O-CH-CH3","      |","      CH3"],"main":true,"note":""}]}],
+"aro":[{"q":"分子式 C8H10 の芳香族化合物（ベンゼン環をもつもの）は何種類あるか。","a":"4種類","steps":["ベンゼン環で C を6個使うので、側鎖の C は残り2個。","側鎖が1本なら –CH2CH3 → エチルベンゼンの1種類。","側鎖が2本なら –CH3 が2個 → 二置換ベンゼンなので o・m・p の3種類（キシレン）。","1＋3＝4種類。"],"prods":[{"n":"エチルベンゼン","s":["","      --CH2-CH3","   @","",""],"main":false,"note":""},{"n":"o-キシレン","s":["   CH3","   |","","      --CH3","   @","",""],"main":false,"note":""},{"n":"m-キシレン","s":["   CH3","   |","","","   @","      --CH3",""],"main":false,"note":""},{"n":"p-キシレン","s":["   CH3","   |","","","   @","","","   |","   CH3"],"main":false,"note":""}]},{"q":"キシレンの1つについて、ベンゼン環の H 1個を Br に置きかえたところ、考えられる生成物は1種類だけだった。どのキシレンか。","a":"p-キシレン","steps":["環に残っている H は4個。どれとどれが等価かを、対称性で調べる。","o-キシレン：等価な H が2組 → 2種類。","m-キシレン：等価な H が3組 → 3種類。","p-キシレン：4個すべて等価 → 1種類。"],"prods":[{"n":"p-キシレン","s":["   CH3","   |","","","   @","","","   |","   CH3"],"main":true,"note":""}]},{"q":"分子式 C7H8O の芳香族化合物 F は、ナトリウムと反応して H2 を出すが、NaOH 水溶液には溶けない。酸化すると安息香酸になる。F は？","a":"ベンジルアルコール","steps":["C7H8O の候補は、o-・m-・p-クレゾール、ベンジルアルコール、アニソールの5種類。","Na と反応する → –OH がある。アニソール（エーテル）が消える。","NaOH に溶けない → フェノール類でない。クレゾール3種類が消える。","酸化して安息香酸 → 環に –CH2–OH が付いた形で、つじつまが合う。"],"prods":[{"n":"F：ベンジルアルコール","s":["","      --CH2-OH","   @","",""],"main":true,"note":""}]}],
+"det":[{"q":"分子式 C3H6O の化合物 G は、臭素水を脱色せず、銀鏡反応も示さないが、ヨードホルム反応を示した。G は？","a":"アセトン","steps":["C3H6O は飽和の形より H が2個少ない → C=O、C=C、環のどれか1つ。","臭素水を脱色しない → C=C がない。","銀鏡反応を示さない → –CHO がない。プロピオンアルデヒドが消える。","ヨードホルム反応を示す → CH3–CO–R。C3 なので R = CH3。"],"prods":[{"n":"G：アセトン","s":["    O","    :","CH3-C-CH3"],"main":true,"note":""}]},{"q":"分子式 C5H10 のアルケンをオゾン分解すると、アセトンとアセトアルデヒドができた。もとのアルケンは？（発展）","a":"2-メチル-2-ブテン","steps":["オゾン分解では C=C が切れ、それぞれの C に O が付く。","アセトン (CH3)2C=O は (CH3)2C= の部分から、アセトアルデヒド CH3CHO は CH3CH= の部分からできた。","2つの C=O から O を除き、C どうしを二重結合でつなぐ。C の数は 3＋2＝5 で合う。"],"prods":[{"n":"2-メチル-2-ブテン","s":["CH3-C=CH-CH3","    |","    CH3"],"main":true,"note":""}]}],
+"sep":[{"q":"安息香酸とフェノールがエーテルに溶けている。安息香酸だけを水層に移すには、何の水溶液を加えればよいか。理由も答えよ。","a":"NaHCO3（炭酸水素ナトリウム）水溶液","steps":["酸の強さは カルボン酸 ＞ 炭酸 ＞ フェノール。","安息香酸は炭酸より強いので、NaHCO3 と反応して塩になり、水に溶ける。","フェノールは炭酸より弱いので反応せず、エーテル層に残る。","NaOH では両方とも塩になるので、分けられない。"],"prods":[]},{"q":"アニリン・フェノール・トルエンのエーテル溶液に、まず NaOH 水溶液を加えて振った。水層に移るのはどれか。残りの2つは、次に何を加えれば分けられるか。","a":"フェノール（ナトリウムフェノキシドとして）。次に希塩酸","steps":["NaOH は塩基なので、酸と反応する。3つのうち酸はフェノールだけ。","エーテル層に残るのは、塩基のアニリンと、中性のトルエン。","希塩酸を加えると、塩基のアニリンが塩酸塩になって水層に移る。トルエンはエーテル層に残る。"],"prods":[]}]
+}
+</script>
+<script type="application/json" id="data-categories">
+{
+"飽和炭化水素":"#7d8792",
+"不飽和炭化水素":"#2f8f56",
+"芳香族炭化水素":"#7650b5",
+"ハロゲン化合物":"#1f9a90",
+"アルコール":"#2878c2",
+"フェノール類":"#b23d74",
+"エーテル":"#4fa3c4",
+"アルデヒド":"#de7f14",
+"ケトン":"#b99300",
+"カルボン酸":"#cc3a2e",
+"エステル・酸無水物":"#d65a9a",
+"塩":"#566574",
+"窒素化合物":"#3a4cab",
+"スルホン酸":"#95602f",
+"高分子":"#64752c",
+"その他":"#93908a"
+}
+</script>
+<script type="application/json" id="data-kinds">
+{
+"add":["付加","#23935a"],
+"sub":["置換","#7a48c4"],
+"eli":["脱離","#d9720f"],
+"ox":["酸化","#d23232"],
+"red":["還元","#2466d1"],
+"con":["縮合","#c93b83"],
+"hyd":["加水分解","#0f8d9e"],
+"oth":["酸・塩基など","#5b6874"],
+"rel":["異性体の関係","#a39d92"]
+}
+</script>
+
+<script>
+'use strict';
+const D={};for(const k of ['compounds','reactions','rules','mechanisms','detection','separation','quiz','categories','kinds'])D[k]=JSON.parse(document.getElementById('data-'+k).textContent);
+const $=s=>document.querySelector(s),byId={},eById={};D.compounds.forEach(c=>byId[c.id]=c);D.reactions.forEach(e=>eById[e.id]=e);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>esc(s).replace(/([A-Za-z)\]])(\d+)/g,'$1<sub>$2</sub>').replace(/\]n/g,']<sub>n</sub>').replace(/#/g,'≡');
+const sfmt=s=>esc(s).replace(/([A-Za-z)\]])(\d+)/g,'$1<tspan class="s" dy="3" font-size=".72em">$2</tspan><tspan dy="-3">\u200b</tspan>').replace(/\]n/g,']<tspan dy="3" font-size=".72em">n</tspan>').replace(/#/g,'≡');
+let gen=0,tab='ali',lit=null,sel=null,player=null;
+/* ---------- 構造式（文字の配置図 → SVG） ---------- */
+const CW=9.8,RH=15,F2=n=>+n.toFixed(1);
+function draw(st,o={}){
+ const g=st.g||st,extra=st.L||[],rows=g.length;let out='',top='',cols=Math.max(...g.map(r=>r.length));const at=(r,c)=>(g[r]||'')[c]||' ';
+ let y0=-.6,y1=rows-.4,x0=0;const X=c=>(c+.5)*CW,Y=r=>r*RH,ln=(a,b,c,d,k='')=>`<line x1="${F2(a)}" y1="${F2(b)}" x2="${F2(c)}" y2="${F2(d)}"${k}/>`;
+ const cnt={},toks=[];
+ const add=(k,x,y,w,h,inner,cells)=>{cnt[k]=(cnt[k]||0)+1;const n=cnt[k],hot=(o.hit||[]).some(s=>s===k||s===k+'#'+n);toks.push({k,n,cells});
+  top+=`<g class="tk${hot?' hot':''}" data-i="${toks.length-1}"><rect class="hb" x="${F2(x)}" y="${F2(y)}" width="${F2(w)}" height="${F2(h)}" rx="7"/>${inner}</g>`};
+ const rings=[];g.forEach((row,r)=>[...row].forEach((ch,c)=>{if('@&%'.includes(ch))rings.push([r,c,ch])}));
+ for(const [r,c,ch] of rings){const cx=X(c),cy=Y(r),R=2*RH,v=[...Array(6)].map((_,i)=>[cx+R*Math.sin(i*Math.PI/3),cy-R*Math.cos(i*Math.PI/3)]);
+  out+=`<path d="M${v.map(p=>F2(p[0])+' '+F2(p[1])).join('L')}Z" fill="${ch=='@'?'#7650b512':'none'}"/>`;y0=Math.min(y0,r-2.3);y1=Math.max(y1,r+2.3);cols=Math.max(cols,c+3.6);x0=Math.min(x0,c-2.8);
+  if(at(r-3,c)=='|')out+=ln(cx,cy-R,cx,Y(r-3)+RH*.5);if(at(r+3,c)=='|')out+=ln(cx,cy+R,cx,Y(r+3)-RH*.5);
+  for(const s of[-1,1]){if(at(r+s,c+3)=='-')out+=ln(v[1][0],cy+s*RH,X(c+3),cy+s*RH);if(at(r+s,c-4)=='-')out+=ln(v[5][0],cy+s*RH,X(c-4),cy+s*RH)}
+  add('@',cx-13,cy-13,26,26,ch=='@'?`<circle cx="${F2(cx)}" cy="${cy}" r="${F2(R*.58)}"/>`:'',[]);if(ch!='@'){toks[toks.length-1].k='環'}
+  v.forEach((p,i)=>add('v'+(i+1),p[0]-8,p[1]-8,16,16,'',[]));
+  if(ch=='%'){const a=v[1],b=v[2];add('=',a[0]-9,a[1]+3,14,b[1]-a[1]-6,ln(a[0]-5,a[1]+4,b[0]-5,b[1]-4),[[-9,-9]])}}
+ g.forEach((row,r)=>{let c=0;while(c<row.length){const ch=row[c],x=X(c),y=Y(r);
+  if(' @&%'.includes(ch)){c++;continue}
+  if('-=#'.includes(ch)){let e=c;while(row[e+1]===ch)e++;const a=x-CW/2+.5,b=X(e)+CW/2-.5;
+   if(ch=='-')out+=ln(a,y,b,y);else if(ch=='=')add('=',a-2,y-9,b-a+4,18,ln(a,y-2.3,b,y-2.3)+ln(a,y+2.3,b,y+2.3),[[r,c-1],[r,e+1]]);else add('≡',a-2,y-9,b-a+4,18,ln(a,y-3.6,b,y-3.6)+ln(a,y,b,y)+ln(a,y+3.6,b,y+3.6),[[r,c-1],[r,e+1]]);c=e+1;continue}
+  if(ch=='|'){out+=ln(x,y-RH*.5,x,y+RH*.5);c++;continue}
+  if(ch==':'){out+=ln(x-2.2,y-RH*.5,x-2.2,y+RH*.5)+ln(x+2.2,y-RH*.5,x+2.2,y+RH*.5);c++;continue}
+  if(ch=='/'){out+=ln(x+CW*.45,y-RH*.5,x-CW*.45,y+RH*.5);c++;continue}
+  if(ch=='`'){out+=ln(x-CW*.45,y-RH*.5,x+CW*.45,y+RH*.5);c++;continue}
+  let e=c;while(e<row.length&&!' -=#|:/`@&%'.includes(row[e]))e++;const t=row.slice(c,e);let x1='',ks='';let i=0;
+  while(i<t.length){const dig=/\d/.test(t[i])&&i>0&&/[A-Za-z)\]]/.test(t[i-1])||(i>1&&/\d/.test(t[i])&&/\d/.test(t[i-1]))||(t[i]=='n'&&t[i-1]==']');const m=t[i]=='⁺'||t[i]=='⁻';
+   const pr=i&&/\d/.test(t[i-1]),px=X(c+i)-(dig?(/\d/.test(t[i-1])?5.2:/[)I]/.test(t[i-1])?4:1.2):/[a-z]/.test(t[i])?1.6:t[i]=="'"||t[i]=='"'?(t[i-1]=="'"?7.5:2.5):m?3:pr?2.4:0);x1+=`<text x="${F2(px)}" y="${y+(dig?8.2:4.9)}"${dig?' font-size="9.6"':''}>${esc(t[i])}</text>`;i++}
+  add(t,x-CW*.55,y-9,(e-c)*CW+1,18,x1,[...Array(e-c)].map((_,j)=>[r,c+j]));c=e}});
+ for(const l of extra)out+=ln(l[0]*CW+CW/2,l[1]*RH,l[2]*CW+CW/2,l[3]*RH);
+ const w=(cols-x0)*CW+4,h=(y1-y0)*RH;
+ return{w,h,toks,inner:`<g transform="translate(${F2(2-x0*CW)} ${F2(-y0*RH)})" stroke="#24343d" stroke-width="1.7" stroke-linecap="round" fill="none"><g>${out}</g><g class="tks" font-family="Helvetica Neue,Arial,sans-serif" font-size="14" font-weight="600" text-anchor="middle" style="--f:#1b2a33">${top.replace(/<text /g,'<text fill="#1b2a33" stroke="none" ').replace(/class="hb"/g,'class="hb" stroke="none"')}</g></g>`}}
+const fig=(s,o={},z=1.35)=>{const d=draw(s,o),k=Math.min(z,(o.max||360)/d.w);return`<svg class="${o.cls||''}" viewBox="0 0 ${F2(d.w)} ${F2(d.h)}" width="${F2(d.w*k)}" height="${F2(d.h*k)}">${d.inner}</svg>`};
+/* ---------- 地図 ---------- */
+const NW=224,NH=184,PX=364,PY=286,map=$('#map');let view={ali:null,aro:null};
+const center=c=>[c.pos[0]*PX+NW/2,c.pos[1]*PY+NH/2];
+function edgePt(c,dx,dy){const [x,y]=center(c),k=Math.min((NW/2+7)/Math.abs(dx||1e-9),(NH/2+7)/Math.abs(dy||1e-9));return[x+dx*k,y+dy*k]}
+function clipFrom(c,px,py,ux,uy){const [cx,cy]=center(c),hw=NW/2+6,hh=NH/2+6;let t=1e9;if(ux)for(const s of[-1,1]){const k=(cx+s*hw-px)/ux;if(k>0&&Math.abs(py+uy*k-cy)<=hh+.1)t=Math.min(t,k)}if(uy)for(const s of[-1,1]){const k=(cy+s*hh-py)/uy;if(k>0&&Math.abs(px+ux*k-cx)<=hw+.1)t=Math.min(t,k)}return t>1e8?0:t}
+function renderMap(){
+ const cs=D.compounds.filter(c=>c.tab==tab),es=D.reactions.filter(e=>byId[e.from].tab==tab);let h='<defs>';
+ for(const k in D.kinds)h+=`<marker id="m-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="17" markerHeight="17" orient="auto-start-reverse"><path d="M0 0L10 5L0 10L2.5 5Z" fill="${D.kinds[k][1]}"/></marker>`;
+ h+=`<pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#e6dfd0" stroke-width="1"/></pattern></defs><rect x="-4000" y="-4000" width="12000" height="12000" fill="url(#grid)"/><g>`;
+ for(const e of es){const a=byId[e.from],b=byId[e.to],[ax,ay]=center(a),[bx,by]=center(b),L=Math.hypot(bx-ax,by-ay),ux=(bx-ax)/L,uy=(by-ay)/L,pair=es.some(o=>o!==e&&(o.from==e.to&&o.to==e.from||o.from==e.from&&o.to==e.to));
+  const off=pair?26:0,nx=-uy,ny=ux,px=ax-nx*off,py=ay-ny*off,qx=bx-nx*off,qy=by-ny*off,t1=clipFrom(a,px,py,ux,uy),t2=clipFrom(b,qx,qy,-ux,-uy);
+  const x1=px+ux*t1,y1=py+uy*t1,x2=qx-ux*t2,y2=qy-uy*t2,mx=(x1+x2)/2,my=(y1+y2)/2,col=D.kinds[e.kind][1],cond=e.cond.split('|');
+  const hor=Math.abs(uy)<.3,ver=Math.abs(ux)<.3;let tx=mx,ty,an='middle',names=[e.name];if(e.name.length>7&&!ver&&hor){const p=e.name.indexOf('（');names=p>0?[e.name.slice(0,p),e.name.slice(p)]:e.name=='アルカンの置換反応'?names:e.name.length>8?[e.name.slice(0,5),e.name.slice(5)]:names}
+  const n=names.length+cond.length;
+  let yn,yc;if(hor){if(!pair){yn=my-9-(names.length-1)*17;yc=my+20}else if(off&&ny*off>0){yn=my-9-(n-1)*16;yc=yn+names.length*16.5}else{yn=my+21;yc=yn+names.length*16.5}}
+  else{const right=ver?(pair?nx*off<0:true):true;if(ver){tx=mx+(right?11:-11);an=right?'start':'end'}yn=my-(n-1)*8+4;if(!ver&&pair){ty=nx*off<0?1:-1;tx=mx+ty*42}yc=yn+names.length*16.5}
+  h+=`<g class="edge" data-e="${e.id}" tabindex="0" role="button" aria-label="${esc(a.name+'から'+b.name+'：'+e.name)}"><path class="hit" d="M${F2(x1)} ${F2(y1)}L${F2(x2)} ${F2(y2)}"/><path class="ln" stroke="${col}" ${e.kind=='rel'?'stroke-dasharray="7 7"':`marker-end="url(#m-${e.kind})"`} d="M${F2(x1)} ${F2(y1)}L${F2(x2-ux*4)} ${F2(y2-uy*4)}"/>${(()=>{const T=names.map((t,i)=>`<text x="${F2(tx)}" y="${F2(yn+i*17)}" font-size="15" font-weight="700" fill="${col}">${sfmt(t)}</text>`).join('')+cond.map((t,i)=>`<text x="${F2(tx)}" y="${F2(yc+i*15)}" font-size="12.2" fill="#3f4d56">${sfmt(t)}</text>`).join('');const w=Math.max(...names.map(t=>t.length*15),...cond.map(t=>[...t].reduce((q,ch)=>q+(ch<'\u2000'?7:12.2),0)))+8;return`<g class="lb" text-anchor="${an}">${!hor&&!ver?`<rect x="${F2(tx-w/2)}" y="${F2(yn-16)}" width="${F2(w)}" height="${n*16+6}" rx="6" fill="#f3efe6"/>`:''}<g class="ho">${T}</g>${T}</g>`})()}</g>`}
+ h+='</g><g>';
+ for(const c of cs){const [x,y]=[c.pos[0]*PX,c.pos[1]*PY],col=D.categories[c.cat],d=draw(gen?c.gs:c.s),k=Math.min(1.2,(NW-18)/d.w,(NH-74)/d.h),nl=c.name.length,fs=nl>17?11.2:nl>13?13.5:16.5;
+  const nm=c.name,sp=nl>9?[nm.slice(0,Math.ceil(nl/2)),nm.slice(Math.ceil(nl/2))]:[nm];
+  h+=`<g class="node${lit&&lit.ids.includes(c.id)?' lit':''}" data-c="${c.id}" transform="translate(${x} ${y})" tabindex="0" role="button" aria-label="${esc(c.name)}"><rect class="bx" width="${NW}" height="${NH}" rx="14" stroke="${col}"/><path d="M0 34V14A14 14 0 0 1 14 0H${NW-14}A14 14 0 0 1 ${NW} 14V34Z" fill="${col}"/><g class="near"><text x="${NW/2}" y="${17+fs*.36}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#fff">${esc(nm)}</text><g transform="translate(${F2(NW/2-d.w*k/2)} ${F2(34+(NH-60)/2-d.h*k/2)}) scale(${k.toFixed(3)})">${d.inner}</g><text x="${NW/2}" y="${NH-10}" text-anchor="middle" font-size="13" fill="#4a5a64">${gen?esc(c.cat):sfmt(c.sf)}</text></g><g class="far" text-anchor="middle" font-weight="700" fill="#1e2d36" font-size="${sp.some(s=>s.length>7)?23:29}">${sp.map((s,i)=>`<text x="${NW/2}" y="${118+(i-(sp.length-1)/2)*34}">${esc(s)}</text>`).join('')}</g></g>`}
+ map.innerHTML=h+'</g>';if(!view[tab])home();else applyView();mark()}
+function bounds(){const cs=D.compounds.filter(c=>c.tab==tab);return[-30,-30,Math.max(...cs.map(c=>c.pos[0]))*PX+NW+60,Math.max(...cs.map(c=>c.pos[1]))*PY+NH+60]}
+function fitAll(){const b=bounds(),W=map.clientWidth,H=map.clientHeight,k=Math.min(W/b[2],H/b[3]);view[tab]={k,x:b[0]-(W/k-b[2])/2,y:b[1]-(H/k-b[3])/2};applyView()}
+function focusOn(x,y,k){const W=map.clientWidth,H=map.clientHeight;view[tab]={k,x:x-W/k/2,y:y-H/k/2};applyView()}
+function home(){const c=center(byId[tab=='ali'?'ethanol':'benzene']);focusOn(c[0]+(tab=='ali'?20:150),c[1]-(tab=='ali'?60:0),innerWidth<821?.62:.74)}
+function applyView(){const v=view[tab];if(!v||!map.clientWidth)return;map.setAttribute('viewBox',`${F2(v.x)} ${F2(v.y)} ${F2(map.clientWidth/v.k)} ${F2(map.clientHeight/v.k)}`);map.classList.toggle('farv',v.k<.47)}
+function zoomAt(f,sx,sy){const v=view[tab],k=Math.max(.12,Math.min(2.6,v.k*f)),X=v.x+sx/v.k,Y=v.y+sy/v.k;v.x=X-sx/k;v.y=Y-sy/k;v.k=k;applyView()}
+map.addEventListener('wheel',e=>{e.preventDefault();const r=map.getBoundingClientRect(),u=e.deltaMode?30:1;zoomAt(Math.exp(-Math.max(-120,Math.min(120,e.deltaY*u))*.0022),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+const ptr=new Map();let moved=0,pinch=0;
+map.addEventListener('pointerdown',e=>{if(e.pointerType=='mouse'&&e.button)return;ptr.set(e.pointerId,[e.clientX,e.clientY]);if(ptr.size==1)moved=0;else moved=99});
+addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1],v=view[tab],r=map.getBoundingClientRect();
+ if(ptr.size==2){const o=[...ptr].find(q=>q[0]!=e.pointerId)[1],d0=Math.hypot(p[0]-o[0],p[1]-o[1]),d1=Math.hypot(e.clientX-o[0],e.clientY-o[1]);v.x-=dx/2/v.k;v.y-=dy/2/v.k;if(d0>8)zoomAt(d1/d0,(e.clientX+o[0])/2-r.left,(e.clientY+o[1])/2-r.top)}
+ else{moved+=Math.abs(dx)+Math.abs(dy);if(moved>5){v.x-=dx/v.k;v.y-=dy/v.k;map.classList.add('drag');applyView()}else{return}}p[0]=e.clientX;p[1]=e.clientY});
+const up=e=>{ptr.delete(e.pointerId);if(!ptr.size)map.classList.remove('drag')};addEventListener('pointerup',up);addEventListener('pointercancel',up);
+map.addEventListener('click',e=>{if(moved>5)return;const n=e.target.closest('.node'),g=e.target.closest('.edge');if(n)showCompound(n.dataset.c);else if(g)showReaction(g.dataset.e);else{if(innerWidth<821)closePanel()}});
+map.addEventListener('keydown',e=>{if(e.key!='Enter'&&e.key!=' ')return;const n=e.target.closest('[data-c],[data-e]');if(n){e.preventDefault();n.dataset.c?showCompound(n.dataset.c):showReaction(n.dataset.e)}});
+function hover(id,edge){map.classList.toggle('dimming',!!id);map.querySelectorAll('.on').forEach(x=>x.classList.remove('on'));if(!id)return;const on=q=>map.querySelector(q)?.classList.add('on');
+ if(edge){const e=eById[id];on(`[data-e="${id}"]`);on(`[data-c="${e.from}"]`);on(`[data-c="${e.to}"]`);return}
+ on(`[data-c="${id}"]`);D.reactions.forEach(e=>{if(e.from==id||e.to==id){on(`[data-e="${e.id}"]`);on(`[data-c="${e.from}"]`);on(`[data-c="${e.to}"]`)}})}
+map.addEventListener('pointerover',e=>{if(e.pointerType!='mouse'||ptr.size)return;const n=e.target.closest('.node'),g=e.target.closest('.edge');n?hover(n.dataset.c):g?hover(g.dataset.e,1):hover()});map.addEventListener('pointerleave',()=>hover());
+function mark(){map.querySelectorAll('.sel').forEach(x=>x.classList.remove('sel'));if(sel)map.querySelector(`[data-${sel[0]}="${sel[1]}"]`)?.classList.add('sel')}
+function go(kind,id){const c=kind=='c'?[byId[id]]:[byId[eById[id].from],byId[eById[id].to]];setTab(c[0].tab);const p=c.map(center),x=p.reduce((s,q)=>s+q[0],0)/p.length,y=p.reduce((s,q)=>s+q[1],0)/p.length;kind=='c'?showCompound(id):showReaction(id);const k=Math.max(.7,Math.min(1,view[tab].k));focusOn(x,y+(innerWidth<821?map.clientHeight*.28/k:0),k)}
+/* ---------- パネル ---------- */
+const P=$('#panel');function openPanel(h){if(player){player.stop();player=null}P.innerHTML='<button class="x onlysp" data-close aria-label="閉じる">✕</button>'+h;P.scrollTop=0;P.classList.add('open')}
+function closePanel(){P.classList.remove('open');if(player)player.pause();sel=null;mark()}
+P.addEventListener('click',e=>{const b=e.target.closest('[data-close],[data-goe],[data-goc]');if(!b)return;if('close'in b.dataset)closePanel();else if(b.dataset.goe)go('e',b.dataset.goe);else go('c',b.dataset.goc)});
+const kindTag=k=>`<span class="tag" style="background:${D.kinds[k][1]}">${D.kinds[k][0]}</span>`;
+function welcome(){openPanel(`<h2>地図の見かた</h2><p>箱は化合物、矢印は反応です。クリックすると、ここに説明が出ます。</p><dl><dt>矢印をクリック</dt><dd>反応点 → 一般形 → 動く過程 → 別の分子で試す</dd><dt>箱をクリック</dt><dd>性質と、つながる反応の一覧</dd><dt>箱に乗せる</dt><dd>つながる矢印だけが強調される</dd><dt>動かす</dt><dd>ドラッグで移動、ホイール（指2本）で拡大・縮小</dd><dt>一般形</dt><dd>右上の切り替えで、R を使った式になる</dd></dl><h3>ここから見るのがおすすめ</h3>${(tab=='aro'?['b1','b23','b7','b27']:['a32','a6','a19','a14']).map(i=>lk(eById[i],1)).join('')}`);P.classList.remove('open')}
+const lk=(e,full)=>`<button class="lk" data-goe="${e.id}"><em style="color:${D.kinds[e.kind][1]}">${fmt(e.name)}</em><span>${esc(byId[e.from].name)} → ${esc(byId[e.to].name)}${full?'':'<br>'+fmt(e.cond.replace(/\|/g,' '))}</span></button>`;
+function showCompound(id){const c=byId[id];sel=['c',id];mark();const mk=D.reactions.filter(e=>e.to==id),fr=D.reactions.filter(e=>e.from==id),dt=D.detection.filter(d=>d.pos.includes(id));
+ openPanel(`<span class="tag" style="background:${D.categories[c.cat]}">${c.cat}</span><h2>${esc(c.name)}</h2><div class="fig">${fig(gen?c.gs:c.s,{},1.6)}</div><h3>基本</h3><dl><dt>分子式</dt><dd>${fmt(c.mf)}</dd><dt>示性式</dt><dd>${fmt(c.sf)}</dd><dt>官能基・分類</dt><dd>${c.cat}</dd></dl><h3>性質</h3><div>${fmt(c.prop)}</div>${dt.length?`<h3>陽性になる検出反応</h3><div class="chips">${dt.map(d=>`<button class="chip" data-det="${d.id}">${fmt(d.name)}</button>`).join('')}</div>`:''}<h3>この化合物を作る反応</h3>${mk.map(e=>lk(e)).join('')||'<p>この地図にはありません。</p>'}<h3>ここから進む反応</h3>${fr.map(e=>lk(e)).join('')||'<p>この地図にはありません。</p>'}`);
+ P.querySelectorAll('[data-det]').forEach(b=>b.onclick=()=>{setTab('det');pickTest(b.dataset.det)})}
+function showReaction(id){const e=eById[id],a=byId[e.from],b=byId[e.to],r0=D.rules[e.rule],r=r0&&{...r0,...Object.fromEntries(['gen','cut','made','out'].filter(k=>e[k]).map(k=>[k,e[k]]))};sel=['e',id];mark();
+ if(!r)return openPanel(`${kindTag(e.kind)}<h2>${esc(e.name)}</h2><div class="prods">${[a,b].map(c=>`<div class="prod">${fig(c.s,{max:150})}<div>${c.name}</div></div>`).join('')}</div><p>${a.name}（シス形）と${b.name}（トランス形）は、C=C が回転できないためにできる異性体です。2つの –COOH が近いマレイン酸だけが、加熱で酸無水物になります。</p>`);
+ const h=(n,t)=>`<h3><b>${n}</b>${t}</h3>`,ms=D.mechanisms[e.rule];
+ openPanel(`${kindTag(e.kind)}<h2>${esc(a.name)} → ${esc(b.name)}</h2>${h(1,'反応の名前と条件')}<dl><dt>反応</dt><dd><strong>${fmt(e.name)}</strong></dd><dt>試薬・条件</dt><dd>${fmt(e.cond.replace(/\|/g,' '))}</dd></dl>${h(2,'反応点（光っている部分）')}<div class="fig">${fig(a.s,{hit:e.site},1.7)}</div>${h(3,'一般形')}<div class="gen">${fmt(r.gen)}</div>${h(4,'何が変わるか')}<dl><dt>切れる所</dt><dd>${fmt(r.cut)}</dd><dt>できる所</dt><dd>${fmt(r.made)}</dd><dt>出ていくもの</dt><dd>${fmt(r.out)}</dd></dl>${h(5,'反応の過程')}<div id="ply"></div>${h(6,'注意・例外')}<div class="warn">${e.note?fmt(e.note)+'<br>':''}${fmt(r.note)}</div>${h(7,'東大ではこう問われる')}<div class="exam">${fmt(r.exam)}</div>${h(8,'別の分子で試す')}<div id="try" class="try"></div>`);
+ player=makePlayer($('#ply'),ms,e.mech||0);makeTry($('#try'),r0)}
+/* ---------- 反応の過程 ---------- */
+const ELC={O:'#d23232',N:'#2a50c8',Cl:'#1c9152',X:'#1c9152',Br:'#a3481c',I:'#7a35b0',H:'#51616b',Na:'#8a6a00','S':'#a88400'};
+function makePlayer(el,ms,start){let mi=start,m,i,busy=0,raf=0,playing=false,speed=1,timer=0,states;
+ const S=62;
+ el.innerHTML=`${ms.length>1?`<div class="chips">${ms.map((x,j)=>`<button class="chip" data-m="${j}">${fmt(x.name)}</button>`).join('')}</div>`:''}<div class="play"><svg class="scr"></svg><div class="cap"></div><div class="ctl"><button data-a="prev" aria-label="1段階もどる">◀ 戻る</button><button class="go" data-a="play">▶ 再生</button><button data-a="next" aria-label="1段階すすむ">進む ▶</button><button data-a="spd">速さ ×1</button><span class="dots"></span></div></div>`;
+ const svg=el.querySelector('svg'),cap=el.querySelector('.cap'),q=s=>el.querySelector(s);
+ function load(j){mi=j;m=ms[j];states=[];let cur={p:{},b:{...m.bonds},q:{},lb:{}};for(const k in m.atoms){cur.p[k]=m.atoms[k].slice(2)}
+  m.steps.forEach(s=>{cur={p:{...cur.p,...s.mv},b:{...cur.b,...s.b},q:{...cur.q,...s.q},lb:{...cur.lb,...s.lb}};states.push(cur)});
+  let xs=[],ys=[];states.forEach(s=>{for(const k in s.p){xs.push(s.p[k][0]);ys.push(s.p[k][1])}});const x0=Math.min(...xs)-1,x1=Math.max(...xs)+1.2,y0=Math.min(...ys)-.85,y1=Math.max(...ys)+.85,W=Math.max(x1-x0,5.6),H=Math.max(y1-y0,3.4);
+  svg.setAttribute('viewBox',`${F2((x0+x1-W)/2*S)} ${F2((y0+y1-H)/2*S)} ${F2(W*S)} ${F2(H*S)}`);el.querySelectorAll('[data-m]').forEach(b=>b.classList.toggle('on',+b.dataset.m==j));q('.dots').innerHTML=m.steps.map(()=>'<i></i>').join('');i=0;frame(0,0,1);caption()}
+ const lab=(k,st)=>k in st.lb?st.lb[k]:m.atoms[k][gen?1:0];
+ function mid(ref,P){const a=ref.split('~');return a.length>1?[(P[a[0]][0]+P[a[1]][0])/2,(P[a[0]][1]+P[a[1]][1])/2]:P[a[0]]}
+ function frame(ix,t,ar){const A=states[ix],B=states[Math.min(ix+1,states.length-1)],e=t<.5?2*t*t:1-2*(1-t)**2,pos={};for(const k in A.p)pos[k]=[(A.p[k][0]+(B.p[k][0]-A.p[k][0])*e)*S,(A.p[k][1]+(B.p[k][1]-A.p[k][1])*e)*S];
+  const s=m.steps[t>.5?Math.min(ix+1,states.length-1):ix],L=t>.5?B:A;let h=`<defs><marker id="eh" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#e0453a"/></marker></defs>`;
+  if(s.bg)h+=`<rect x="-9999" y="-9999" width="19998" height="19998" fill="${s.bg}" opacity=".3"/>`;
+  const rg={};for(const k in m.atoms)if(/^[a-z]\d$/.test(k)&&m.atoms[k][0]==='')(rg[k[0]]=rg[k[0]]||[]).push(pos[k]);for(const k in rg)h+=`<path d="M${rg[k].map(p=>p.map(F2).join(' ')).join('L')}Z" fill="#7650b512"/>`;
+  const wid=k=>{const l=lab(k,L).replace(/[⁺⁻\[\]]/g,'');return l?Math.max(15,l.length*6.3+6):0};
+  for(const k of new Set([...Object.keys(A.b),...Object.keys(B.b)])){const o1=A.b[k]||0,o2=B.b[k]||0,[a,b]=k.split('~');if(!o1&&!o2)continue;let [x1,y1]=pos[a],[x2,y2]=pos[b];const l=Math.hypot(x2-x1,y2-y1)||1,ux=(x2-x1)/l,uy=(y2-y1)/l,cut=n=>{const w=wid(n);return w?Math.min(w/(Math.abs(ux)||.01),14/(Math.abs(uy)||.01))*1:0};const ca=cut(a),cb=cut(b);if(ca+cb>=l-3)continue;x1+=ux*ca;y1+=uy*ca;x2-=ux*cb;y2-=uy*cb;
+   const mx=Math.max(o1,o2),ring=wid(a)==0&&wid(b)==0;for(let n=0;n<mx;n++){const op=n<o1&&n<o2?1:n<o1?1-e:e;let of=ring?(n?8:0):(n-(mx-1)/2)*7;if(!ring&&mx==2&&(o1!=o2))of=((n?1:0)*7-3.5*(n<Math.min(o1,o2)||true?(o1<o2?e:1-e):1));let sx=-uy*of,sy=ux*of,kx=ring&&n?.16:0;h+=`<line x1="${F2(x1+sx+(x2-x1)*kx)}" y1="${F2(y1+sy+(y2-y1)*kx)}" x2="${F2(x2+sx-(x2-x1)*kx)}" y2="${F2(y2+sy-(y2-y1)*kx)}" stroke="${(o1==0||o2==0)&&t>0&&t<1?'#ffb300':'#24343d'}" stroke-width="3" stroke-linecap="round" opacity="${op.toFixed(2)}"/>`}}
+  for(const k in m.atoms){const l=lab(k,L),[x,y]=pos[k],hl=(s.hl||[]).includes(k)&&(t==0||t>.5),fd=(s.fade||[]).includes(k)?.25:1,base=l.replace(/[\d⁺⁻\[\]]/g,''),col=ELC[base]||(/^O/.test(base)?ELC.O:/^N(?!a)/.test(base)?ELC.N:/^Cl/.test(base)?ELC.Cl:'#1b2a33');
+   if(!l){if(hl)h+=`<circle cx="${F2(x)}" cy="${F2(y)}" r="10" fill="#ffc93c" opacity=".8"/>`}
+   else{const w=wid(k);h+=`<g opacity="${fd}"><rect x="${F2(x-w)}" y="${F2(y-14)}" width="${F2(w*2)}" height="28" rx="14" fill="${hl?'#ffe08a':'#fff'}" ${hl?'stroke="#ffb300" stroke-width="2"':'opacity=".82"'}/><text x="${F2(x)}" y="${F2(y+6)}" text-anchor="middle" font-family="Helvetica Neue,Arial,IPAPGothic,sans-serif" font-size="17" font-weight="700" fill="${col}">${sfmt(l)}</text></g>`}
+   const c=L.q[k];if(c){const w=l?wid(k)+3:13,cy=y-15;h+=`<circle cx="${F2(x+w)}" cy="${F2(cy)}" r="9" fill="${c=='+'?'#d23232':'#2466d1'}"/><path d="M${F2(x+w-4.5)} ${F2(cy)}h9${c=='+'?`M${F2(x+w)} ${F2(cy-4.5)}v9`:''}" stroke="#fff" stroke-width="2.2"/>`}}
+  if(ar>0&&m.steps[ix].ar&&t==0)for(const r of m.steps[ix].ar){const [f,g]=r.split('>'),a=mid(f,pos),b=mid(g,pos);let dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;const bend=Math.max(l<60?30:20,Math.min(44,l*.42)),sg=dx>=0?1:-1,cx=(a[0]+b[0])/2+dy/l*bend*sg,cy=(a[1]+b[1])/2-dx/l*bend*sg;let ex=b[0]-cx,ey=b[1]-cy,el2=Math.hypot(ex,ey)||1,gap=g.includes('~')?4:wid(g)?17:7,x2=b[0]-ex/el2*gap,y2=b[1]-ey/el2*gap,fx=cx-a[0],fy=cy-a[1],fl=Math.hypot(fx,fy)||1,gp=f.includes('~')?4:15;
+   h+=`<path d="M${F2(a[0]+fx/fl*gp)} ${F2(a[1]+fy/fl*gp)}Q${F2(cx)} ${F2(cy)} ${F2(x2)} ${F2(y2)}" fill="none" stroke="#e0453a" stroke-width="3" pathLength="100" stroke-dasharray="${ar>=1?'none':`${F2(ar*100)} 200`}" ${ar>.9?'marker-end="url(#eh)"':''}/>`}
+  svg.innerHTML=h}
+ function caption(){const s=m.steps[i],dv=s.dev||s.ar;cap.innerHTML=`${dv?'<span class="dev">発展</span> ':''}${m.simple?'<span class="easy">簡略版</span> ':''}<strong>${i+1}. ${fmt(s.t)}</strong>${s.name?`<div class="nm">${fmt(s.name)}</div>`:''}${fmt(s.x)}${dv&&i==0?'<div style="color:#a34b00;font-size:13px">高校では結果だけ覚えればよいが、こう考えると初めての分子にも使える。赤い矢印は電子の動き。</div>':''}`;q('.dots').querySelectorAll('i').forEach((d,j)=>d.classList.toggle('on',j==i));q('[data-a=prev]').disabled=i==0;q('[data-a=next]').disabled=i==states.length-1}
+ const run=(ms2,f,done)=>{cancelAnimationFrame(raf);const t0=performance.now();busy=1;const lp=n=>{const t=Math.min(1,(n-t0)*speed/ms2);f(t);if(t<1)raf=requestAnimationFrame(lp);else{busy=0;done&&done()}};raf=requestAnimationFrame(lp)};
+ const settle=()=>{cancelAnimationFrame(raf);clearTimeout(timer);busy=0};
+ function arrows(done){caption();if(m.steps[i].ar)run(900,t=>frame(i,0,t),done);else{frame(i,0,1);done&&done()}}
+ function adv(done){if(i>=states.length-1)return done&&done();const s=i;run(1150,t=>frame(s,Math.min(t,.9999),0),()=>{i=s+1;arrows(done)})}
+ function loop(){if(!playing)return;if(i>=states.length-1){pause();return}timer=setTimeout(()=>playing&&adv(loop),(1100+m.steps[i].x.length*38)/speed)}
+ function pause(){playing=false;settle();if(states)frame(i,0,1);q('[data-a=play]').textContent=i==states.length-1?'↻ もう一度':'▶ 再生'}
+ function play(){settle();if(i>=states.length-1)i=0;playing=true;q('[data-a=play]').textContent='❚❚ 一時停止';arrows(loop)}
+ el.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;if(b.dataset.m){pause();load(+b.dataset.m);pause();return}
+  switch(b.dataset.a){case'play':playing?pause():play();break;case'next':pause();adv(()=>pause());break;case'prev':pause();if(i>0){i--;caption();pause()}break;case'spd':speed=speed==1?2:speed==2?.5:1;b.textContent='速さ ×'+speed}});
+ load(mi);return{stop:()=>{playing=false;settle()},pause,redraw:()=>frame(i,0,1)}}
+/* ---------- 別の分子で試す ---------- */
+function makeTry(el,r){let ix=0;const show=()=>{const p=r.pr[ix];let done=false;
+ el.innerHTML=`<div class="chips">${r.pr.map((x,j)=>`<button class="chip${j==ix?' on':''}" data-j="${j}">${fmt(x.n)}</button>`).join('')}</div><div class="fig">${fig(p.s,{cls:'pick'},1.9)}</div><div class="msg q">反応点はどこ？ 構造式の上をクリックしてください。</div><div class="chips"><button class="chip" data-none>反応点はない</button><button class="chip" data-ans>答えを見る</button></div><div class="ans"></div>`;
+ const svg=el.querySelector('svg'),msg=el.querySelector('.msg'),d=draw(p.s),T=d.toks,isHit=t=>p.hit.some(s=>s==t.k||s==t.k+'#'+t.n),els=[...svg.querySelectorAll('.tk')];
+ const near=t=>T.some(u=>isHit(u)&&(u.k=='='||u.k=='≡')&&u.cells.some(c=>t.cells.some(k=>k[0]==c[0]&&k[1]==c[1])));
+ // シクロヘキセン環では、C=C の両端の頂点も反応点とみなす
+ const ringEnd=t=>(t.k=='v2'||t.k=='v3')&&T.some(u=>isHit(u)&&u.k=='='&&u.cells[0]&&u.cells[0][0]==-9);
+ const say=(c,t)=>{msg.className='msg '+c;msg.innerHTML=t},light=()=>els.forEach((x,j)=>{x.classList.remove('bad');x.classList.toggle('hot',isHit(T[j]))});
+ svg.addEventListener('click',ev=>{const g=ev.target.closest('.tk');if(!g||done)return;const t=T[+g.dataset.i];if(isHit(t)||near(t)||ringEnd(t)){light();say('ok','正解。光っている部分が反応点です。「答えを見る」で生成物を確かめましょう。')}
+  else{els.forEach(x=>x.classList.remove('bad','hot'));g.classList.add('bad');let why=p.wrong[t.k+'#'+t.n]||p.wrong[t.k];if(!why){if(/^v\d$/.test(t.k)&&r.pr[ix].hit.every(h=>!/^v/.test(h)))why='環の C は、この反応では変わりません。'+r.miss;else why=r.miss}say('ng','ここは反応しません。理由：'+fmt(why))}});
+ el.querySelector('[data-none]').onclick=()=>{if(done)return;p.hit.length?say('ng','反応点はあります。一般形 '+fmt(r.gen)+' と同じ形の部分をさがしてください。'):say('ok','正解。この分子には反応点がありません。'+fmt(p.rule))};
+ el.querySelector('[data-ans]').onclick=()=>{done=true;light();say('q','<strong>当てはめた規則：</strong>'+fmt(p.rule));el.querySelector('.ans').innerHTML=p.prods.length?prodHTML(p.prods):'<div class="msg ok">反応しない（この条件では進まない、または陰性）。</div>'};
+ el.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>{ix=+b.dataset.j;show()})};show()}
+const prodHTML=L=>`<div class="prods">${L.map(x=>`<div class="prod${x.main?' main':''}">${x.main&&L.length>1&&L.some(y=>!y.main)?'<span class="mk">主生成物</span>':''}${fig(x.s,{max:150},1.15)}<div>${fmt(x.n)}</div>${x.note?`<small>${fmt(x.note)}</small>`:''}</div>`).join('')}</div>`;
+/* ---------- 確認問題 ---------- */
+const QN={ali:'脂肪族',aro:'芳香族',det:'検出反応',sep:'分離'};
+const quizHTML=t=>D.quiz[t].map((q,i)=>`<div class="quiz" data-q="${t}-${i}"><strong>問${i+1}</strong> ${fmt(q.q)}<div class="chips"><button class="chip" data-qs>手がかりを1つ見る</button><button class="chip" data-qa>答えを見る</button></div><div class="qo"></div></div>`).join('');
+document.addEventListener('click',e=>{const b=e.target.closest('[data-qs],[data-qa]');if(!b)return;const w=b.closest('.quiz'),[t,i]=w.dataset.q.split('-'),q=D.quiz[t][i],all='qa'in b.dataset;let n=all?q.steps.length:Math.min(q.steps.length,(+w.dataset.n||0)+1);w.dataset.n=n;if(all)w.dataset.a=1;
+ w.querySelector('.qo').innerHTML=`${w.dataset.a?`<div class="msg ok"><strong>答え：</strong>${fmt(q.a)}</div>${q.prods.length?prodHTML(q.prods):''}<strong>絞り込みの順番</strong>`:''}<ol>${q.steps.slice(0,n).map(s=>`<li>${fmt(s)}</li>`).join('')}</ol>`});
+/* ---------- 検出反応 ---------- */
+const pg=$('#page');
+const tube=(d,on)=>`<svg viewBox="0 0 62 120" width="62" height="120"><path d="M14 8V92a17 17 0 0 0 34 0V8" fill="#fff" stroke="#6d7c85" stroke-width="2.5"/><path d="M15.5 40V92a15.5 15.5 0 0 0 31 0V40Z" fill="${on?d.after:d.before}" style="transition:fill 1s" data-liq/><path d="M17 95a14.5 13 0 0 0 28 0q-14-8-28 0Z" fill="${d.ppt||'none'}" opacity="${on?1:0}" data-ppt style="transition:opacity 1s"/>${d.gas?`<g fill="#fff" stroke="#8fa3ad" data-gas opacity="${on?1:0}">${[[24,84,0],[36,74,.5],[29,62,1],[38,90,1.4]].map(b=>`<circle cx="${b[0]}" cy="${b[1]}" r="3.4"><animate attributeName="cy" values="${b[1]};40" dur="1.8s" begin="${b[2]}s" repeatCount="indefinite"/></circle>`).join('')}</g>`:''}<path d="M10 8h42" stroke="#6d7c85" stroke-width="3" stroke-linecap="round"/></svg>`;
+function miniMap(t){const cs=D.compounds.filter(c=>c.tab==t),W=152,H=58;return`<svg viewBox="-6 -28 ${8*W+4} ${7*H+34}" aria-label="${QN[t]}の地図">${`<text x="4" y="-8" font-size="19" font-weight="700" fill="#17323b">${QN[t]}</text>`}${cs.map(c=>{const n=c.name.replace('1,2,3,4,5,6-ヘキサクロロシクロヘキサン','ヘキサクロロシクロヘキサン').replace('ポリエチレンテレフタラート','PET'),l=n.length;return`<g class="n" data-c="${c.id}" transform="translate(${c.pos[0]*W} ${c.pos[1]*H})"><rect width="${W-10}" height="${H-12}" rx="8" fill="${D.categories[c.cat]}22" stroke="${D.categories[c.cat]}" stroke-width="1.5"/><text x="${(W-10)/2}" y="28" text-anchor="middle" font-size="${Math.min(15,F2(134/l))}" font-weight="700" fill="#1e2d36">${esc(n)}</text></g>`}).join('')}</svg>`}
+function renderDet(){pg.innerHTML=`<h2>検出反応のマップ</h2>「この結果が出たら、この部分構造がある」。試験をクリックすると、反応する化合物が下の地図で光ります。<div class="tests">${D.detection.map(d=>`<button class="test" data-t="${d.id}">${tube(d)}<span>${d.dev?'<span class="dev">発展</span> ':''}<small>${fmt(d.name)}</small><div class="r">${fmt(d.result)}</div><div class="m">→ ${fmt(d.means)}</div></span></button>`).join('')}</div><h3>反応する化合物</h3><div class="mini">${miniMap('ali')}${miniMap('aro')}</div><h3>確認問題</h3>${quizHTML('det')}`;
+ pg.querySelectorAll('.test').forEach(b=>b.onclick=()=>pickTest(b.dataset.t));pg.querySelectorAll('.mini .n').forEach(n=>n.onclick=()=>go('c',n.dataset.c))}
+function pickTest(id){const d=D.detection.find(x=>x.id==id);lit={ids:d.pos,name:d.name};pg.querySelectorAll('.test').forEach(b=>{const x=D.detection.find(y=>y.id==b.dataset.t),on=x==d;b.classList.toggle('on',on);b.querySelector('[data-liq]').setAttribute('fill',on?x.after:x.before);b.querySelector('[data-ppt]').setAttribute('opacity',on?1:0);b.querySelector('[data-gas]')?.setAttribute('opacity',on?1:0)});
+ pg.querySelector('.mini').classList.add('act');pg.querySelectorAll('.mini .n').forEach(n=>n.classList.toggle('lit',d.pos.includes(n.dataset.c)));
+ const n=t=>d.pos.filter(i=>byId[i].tab==t).length;
+ openPanel(`${d.dev?'<span class="dev">発展</span>':''}<h2>${fmt(d.name)}</h2><dl><dt>結果</dt><dd><strong>${fmt(d.result)}</strong></dd><dt>分かること</dt><dd>${fmt(d.means)}</dd></dl><h3>見つかる部分構造</h3><div class="fig">${fig(d.site,{},1.7)}</div>${d.id=='cut'?cutHTML():''}<h3>注意</h3><div class="warn">${fmt(d.note)}</div><h3>反応する化合物（${d.pos.length}）</h3><div class="chips">${d.pos.map(i=>`<button class="chip" data-goc="${i}">${esc(byId[i].name)}</button>`).join('')}</div><h3>大きい地図で光らせる</h3><div class="chips">${['ali','aro'].filter(n).map(t=>`<button class="pill main" data-lit="${t}">${QN[t]}（${n(t)}）</button>`).join('')}</div>`);
+ P.querySelectorAll('[data-lit]').forEach(b=>b.onclick=()=>{setTab(b.dataset.lit);fitAll();closePanel()})}
+const cutHTML=()=>`<h3>切れた端は何になるか</h3><table style="width:100%;border-collapse:collapse;font-size:13.5px;text-align:center">${[['C=C の端','オゾン分解','KMnO4（酸性・加熱）'],["RR'C=",'ケトン','ケトン'],['RCH=','アルデヒド','カルボン酸'],['CH2=','ホルムアルデヒド','CO2']].map((r,i)=>`<tr>${r.map(c=>`<t${i?'d':'h'} style="border:1px solid var(--line);padding:4px">${fmt(c)}</t${i?'d':'h'}>`).join('')}</tr>`).join('')}</table>`;
+/* ---------- 分離 ---------- */
+let sepM=0,sepI=0,sepT=0;
+function sepState(){const o={at:{},lb:{}};D.separation.methods[sepM].steps.slice(0,sepI+1).forEach(s=>{Object.assign(o.at,s.at);Object.assign(o.lb,s.lb)});return o}
+const SEPPOS={e:[[96,120],[204,120],[96,160],[204,160]],w:[[150,232],[150,268]],b1:[[402,96],[402,96]],b2:[[402,216],[402,250]],b3:[[402,342],[402,342]]};
+function sepSVG(){return`<svg viewBox="0 0 520 420"><path d="M40 60H260V190Q260 280 165 320V350H135V320Q40 280 40 190Z" fill="#fff" stroke="#6d7c85" stroke-width="3"/><path d="M42 90H258V196H42Z" fill="#fbe9b7"/><path d="M42 197H258Q254 276 163 318H137Q46 276 42 197Z" fill="#bfe0ee"/><text x="52" y="82" font-size="14" fill="#7a5a00" font-weight="700">エーテル層（上）</text><text x="150" y="214" text-anchor="middle" font-size="14" fill="#1b5a75" font-weight="700">水層（下）</text><rect x="122" y="350" width="56" height="12" rx="6" fill="#6d7c85"/><text id="sadd" x="150" y="44" text-anchor="middle" font-size="18" font-weight="700" fill="#c4372c"></text>${[0,1,2].map(i=>`<g><path d="M300 ${48+i*122}V${136+i*122}Q300 ${146+i*122} 310 ${146+i*122}H494Q504 ${146+i*122} 504 ${136+i*122}V${48+i*122}" fill="#fff" stroke="#6d7c85" stroke-width="2.5"/><path class="bk" data-b="${i+1}" d="M302 ${74+i*122}H502V${136+i*122}Q502 ${144+i*122} 494 ${144+i*122}H310Q302 ${144+i*122} 302 ${136+i*122}Z" fill="#bfe0ee" opacity="0" style="transition:opacity .8s"/></g>`).join('')}${D.separation.comps.map(c=>`<g class="mv" data-s="${c[0]}"><rect x="-54" y="-15" width="108" height="30" rx="15" fill="${c[2]}"/><text y="5" text-anchor="middle" fill="#fff" font-weight="700" font-size="13"></text></g>`).join('')}</svg>`}
+function flowSVG(){const E='#fbe9b7',W='#cfe8f3',G='#e2f4ea',AR='stroke="#6d7c85" stroke-width="2" fill="none" marker-end="url(#fa)"';
+ const b=(x,y,w,t,f,c)=>`<g class="fb" data-f="${f}"><rect x="${x-w/2}" y="${y-18}" width="${w}" height="36" rx="9" fill="${c}" stroke="#8b979e" stroke-width="1.5"/><text x="${x}" y="${y+5}" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e2d36">${sfmt(t)}</text></g>`;
+ const tx=(x,y,t,a='start')=>`<text x="${x}" y="${y}" text-anchor="${a}" font-size="13.5" fill="#c4372c" font-weight="700">${sfmt(t)}</text>`;
+ const X1=58,X2=283,X3=512,Y=[28,128,228,328];
+ // 右の箱から下へ。途中で左の水層の箱へ枝分かれ
+ const split=(x,y1,y2,t)=>`<path d="M${x} ${y1+18}V${y2-20}" ${AR}/><path d="M${x} ${(y1+y2)/2}H${x==X3?X2:X3}V${y2-20}" ${AR}/>`+tx(x==X3?x+9:x-9,(y1+y2)/2-6,t,x==X3?'start':'end');
+ const free=(y,t)=>`<path d="M${X2-108} ${y}H${X1+54}" ${AR}/>`+tx((X1+X2-54)/2,y-8,t,'middle');
+ let h=`<defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#6d7c85"/></marker></defs>`+b(440,Y[0],350,'アニリン・安息香酸・フェノール・ニトロベンゼン','0',E)+split(X3,Y[0],Y[1],'① 希塩酸')+b(X3,Y[1],204,'エーテル層：残り3つ','1 2',E)+b(X2,Y[1],212,'水層：アニリン塩酸塩','1 2',W);
+ const last=sepM?'6':'7';h+=free(Y[1],'NaOH')+b(X1,Y[1],104,'アニリン',last,G);
+ if(!sepM)h+=split(X3,Y[1],Y[2],'② NaHCO3')+b(X3,Y[2],204,'エーテル層：残り2つ','3 4',E)+b(X2,Y[2],212,'水層：安息香酸ナトリウム','3 4',W)+free(Y[2],'塩酸')+b(X1,Y[2],104,'安息香酸',last,G)+split(X3,Y[2],Y[3],'③ NaOH')+b(X3,Y[3],204,'エーテル層：ニトロベンゼン','5 6',G)+b(X2,Y[3],212,'水層：ナトリウムフェノキシド','5 6',W)+free(Y[3],'CO2/塩酸')+b(X1,Y[3],104,'フェノール',last,G);
+ else h+=split(X3,Y[1],Y[2],'② NaOH')+b(X3,Y[2],204,'エーテル層：ニトロベンゼン','3 4',G)+b(X2,Y[2],212,'水層：安息香酸とフェノールの塩','3 4',W)+split(X2,Y[2],Y[3],'③ CO2・エーテル')+b(X3,Y[3],204,'エーテル層：フェノール','5',G)+b(X2,Y[3],212,'水層：安息香酸ナトリウム','5',W)+free(Y[3],'塩酸')+b(X1,Y[3],104,'安息香酸',last,G);
+ return`<svg viewBox="0 0 622 356">${h}</svg>`}
+function sepUpdate(){const M=D.separation.methods[sepM],s=M.steps[sepI],o=sepState(),used={};pg.querySelectorAll('[data-s]').forEach(g=>{const id=g.dataset.s,c=D.separation.comps.find(x=>x[0]==id),at=o.at[id],n=at=='e'?D.separation.comps.indexOf(c):(used[at]=(used[at]||0)+1)-1,p=SEPPOS[at][n]||SEPPOS[at][0];g.style.transform=`translate(${p[0]}px,${p[1]}px)`;const t=o.lb[id]||c[1],w=Math.max(100,t.length*13+18);g.querySelector('text').textContent=t;const r=g.querySelector('rect');r.setAttribute('width',w);r.setAttribute('x',-w/2)});
+ pg.querySelector('#sadd').textContent=s.add?'＋ '+s.add.replace('NaHCO3','NaHCO₃'):'';pg.querySelectorAll('.bk').forEach(b=>{const on=Object.values(o.at).includes('b'+b.dataset.b);b.setAttribute('opacity',on?1:0);b.setAttribute('fill',(sepM==1&&b.dataset.b==3)?'#fbe9b7':'#bfe0ee')});
+ pg.querySelector('#scap').innerHTML=`<strong>${fmt(s.t)}</strong>${fmt(s.x)}${s.eq?`<div class="gen" style="margin-top:6px">${fmt(s.eq)}</div>`:''}`;pg.querySelector('#sdots').innerHTML=M.steps.map((_,j)=>`<i class="${j==sepI?'on':''}"></i>`).join('');
+ pg.querySelectorAll('.fb').forEach(b=>{const on=b.dataset.f.split(' ').includes(String(sepI)),r=b.querySelector('rect');r.setAttribute('stroke',on?'#ffb300':'#8b979e');r.setAttribute('stroke-width',on?5:1.5)});pg.querySelectorAll('[data-sm]').forEach(b=>b.classList.toggle('on',+b.dataset.sm==sepM));
+ const pb=pg.querySelector('[data-x=play]');pb.textContent=sepT?'❚❚ 一時停止':sepI==M.steps.length-1?'↻ もう一度':'▶ 再生'}
+function sepStop(){clearInterval(sepT);sepT=0}
+let acid=2,salt=3;
+function renderSep(){sepStop();pg.innerHTML=`<h2>分離のマップ</h2>水に溶けにくい化合物を「塩」に変えると、エーテル層から水層に移ります。<div class="chips">${D.separation.methods.map((m,i)=>`<button class="chip" data-sm="${i}">${fmt(m.name)}</button>`).join('')}</div><div class="sepg"><div class="play">${sepSVG()}<div class="cap" id="scap"></div><div class="ctl"><button data-x="prev">◀ 戻る</button><button class="go" data-x="play">▶ 再生</button><button data-x="next">進む ▶</button><span class="dots" id="sdots"></span></div></div><div class="play" id="flow" style="padding:12px">${flowSVG()}</div></div><h3>酸の強さと「弱酸の遊離」</h3>強い酸ほど H⁺ を手放しやすく、弱い酸の塩に H⁺ を渡します。「加える酸」と「塩」を選んで、反応が進むか確かめられます。<div id="lad"></div><h3>確認問題</h3>${quizHTML('sep')}`;
+ pg.querySelectorAll('[data-sm]').forEach(b=>b.onclick=()=>{sepM=+b.dataset.sm;sepI=0;sepStop();pg.querySelector('#flow').innerHTML=flowSVG();sepUpdate()});
+ pg.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{const N=D.separation.methods[sepM].steps.length,a=b.dataset.x;if(a=='play'){if(sepT)sepStop();else{if(sepI==N-1)sepI=0;else sepI++;sepT=setInterval(()=>{if(sepI<N-1)sepI++;if(sepI==N-1)sepStop();sepUpdate()},4200)}}else{sepStop();sepI=Math.max(0,Math.min(N-1,sepI+(a=='next'?1:-1)))}sepUpdate()});sepUpdate();ladder()}
+function ladder(){const A=D.separation.acids,C=['#a3271c','#cc5a2e','#c78a1a','#6e8f3a'],el=pg.querySelector('#lad');const ok=acid<salt;el.innerHTML=`<p style="margin:10px 0 4px"><strong>加える酸</strong>（左ほど強い）</p><div class="lad">${A.map((a,i)=>`<button data-ac="${i}" class="${i==acid?'on':''}" style="background:${C[i]}">${a[0]}<small>${fmt(a[2])}</small></button>`).join('')}</div><p style="margin:12px 0 4px"><strong>相手の塩</strong></p><div class="lad">${A.map((a,i)=>`<button data-sa="${i}" class="${i==salt?'on':''}" style="background:${C[i]}">${a[1]}</button>`).join('')}</div><div class="msg ${ok?'ok':'ng'}">${ok?`反応が進む。${A[acid][0]}は${A[salt][0]}より強いので H⁺ を渡し、<strong>${A[salt][0]}が遊離</strong>する。`:acid==salt?'同じ強さの酸どうしなので、遊離は起こらない。':`反応は進まない。${A[acid][0]}は${A[salt][0]}より弱いので、H⁺ を渡せない。`}</div>`;
+ el.querySelectorAll('[data-ac]').forEach(b=>b.onclick=()=>{acid=+b.dataset.ac;ladder()});el.querySelectorAll('[data-sa]').forEach(b=>b.onclick=()=>{salt=+b.dataset.sa;ladder()})}
+/* ---------- 全体 ---------- */
+function setTab(t){if(tab==t&&map.innerHTML)return;tab=t;sepStop();sel=null;const m=t=='ali'||t=='aro';map.style.display=m?'':'none';$('#mapui').hidden=!m;pg.hidden=m;$('#seg').style.visibility=m?'':'hidden';document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));hover();
+ if(m){renderMap();litbar();welcome()}else{lit=null;pg.scrollTop=0;t=='det'?renderDet():renderSep();openPanel(t=='det'?'<h2>検出反応</h2><p>左の試験を1つクリックしてください。見つかる部分構造と、反応する化合物の一覧が出ます。</p>':'<h2>分離の考え方</h2><p>水に溶けるのは塩、エーテルに溶けるのは塩でないもの、と考えます。</p><dl><dt>塩酸</dt><dd>塩基（アニリン）を塩にする</dd><dt>NaHCO<sub>3</sub></dt><dd>カルボン酸だけを塩にする</dd><dt>NaOH</dt><dd>カルボン酸とフェノール類を塩にする</dd><dt>CO<sub>2</sub></dt><dd>フェノール類だけを遊離させる</dd></dl><div class="exam">–OH と –COOH を1つずつもつサリチル酸は、NaHCO<sub>3</sub> で溶けるので「カルボン酸」として動く。</div>');P.classList.remove('open')}}
+function litbar(){const b=$('#litbar');b.hidden=!lit;if(lit)b.innerHTML=`<span>光っている化合物：<b>${fmt(lit.name)}</b> に反応</span><button>消す</button>`;b.querySelector('button')?.addEventListener('click',()=>{lit=null;litbar();map.querySelectorAll('.lit').forEach(x=>x.classList.remove('lit'))})}
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.t)};
+$('#seg').onclick=e=>{const b=e.target.closest('button');if(!b)return;gen=+b.dataset.g;document.querySelectorAll('#seg button').forEach(x=>x.classList.toggle('on',x==b));renderMap();player?.redraw();if(sel&&sel[0]=='c')showCompound(sel[1])};
+$('#zi').onclick=()=>zoomAt(1.3,map.clientWidth/2,map.clientHeight/2);$('#zo').onclick=()=>zoomAt(1/1.3,map.clientWidth/2,map.clientHeight/2);$('#zf').onclick=fitAll;
+$('#lg').onclick=()=>{$('#legend').hidden=!$('#legend').hidden};$('#legend').innerHTML=`<strong>箱の色（官能基の種類）</strong><div>${Object.entries(D.categories).map(([k,c])=>`<span><i style="background:${c}"></i>${k}</span>`).join('')}</div><strong>矢印の色（反応の種類）</strong><div>${Object.values(D.kinds).map(k=>`<span><i class="a" style="background:${k[1]}"></i>${k[0]}</span>`).join('')}</div>`;
+$('#qz').onclick=()=>{sel=null;mark();openPanel(`<h2>確認問題（${QN[tab]}）</h2>${quizHTML(tab)}`)};
+const norm=s=>s.toLowerCase().replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).replace(/[\s（）()・]/g,'').replace(/[₀-₉]/g,c=>'₀₁₂₃₄₅₆₇₈₉'.indexOf(c)).normalize('NFKC').toLowerCase();
+const IDX=[...D.compounds.map(c=>({k:'c',id:c.id,t:c.name,s:c.sf,x:norm(c.name+c.mf+c.sf+c.cat+c.prop.replace(/。.*/,'')+(c.prop.match(/別名[^。]*/)||''))})),...D.reactions.map(e=>({k:'e',id:e.id,t:e.name,s:byId[e.from].name+' → '+byId[e.to].name,x:norm(e.name+e.cond+(D.rules[e.rule]?.name||''))}))];
+const qi=$('#q'),hb=$('#hits');function search(){const v=norm(qi.value);if(!v){hb.hidden=true;return}const r=IDX.filter(i=>i.x.includes(v)).sort((a,b)=>(norm(b.t).startsWith(v)-norm(a.t).startsWith(v))||(a.k>b.k?1:-1)).slice(0,14);hb.hidden=false;hb.innerHTML=r.map(i=>`<button data-k="${i.k}" data-id="${i.id}">${fmt(i.t)}<small>${fmt(i.s)}</small></button>`).join('')||'<div style="padding:10px 12px">見つかりません</div>'}
+qi.oninput=search;qi.onfocus=search;qi.onkeydown=e=>{if(e.key=='Enter')hb.querySelector('button')?.click();if(e.key=='Escape'){hb.hidden=true}};hb.onclick=e=>{const b=e.target.closest('button');if(b){hb.hidden=true;qi.blur();go(b.dataset.k,b.dataset.id)}};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.find'))hb.hidden=true});
+addEventListener('resize',()=>applyView());
+tab='';setTab('ali');
+</script>
+</body>
+</html>
